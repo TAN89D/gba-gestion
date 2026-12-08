@@ -107,6 +107,7 @@ const REFUSED = {
   google: 'Google n’a pas pu confirmer cette adresse.',
   session: 'La connexion a expiré. Réessayez.',
   annulee: 'Connexion annulée.',
+  suspendue: 'L’accès de cette entreprise est suspendu. Contactez SoBara.',
   configuration: 'La connexion Google n’est pas encore configurée.',
 };
 export function LoginScreen({ reason, onLogged }) {
@@ -540,6 +541,7 @@ export function TeamAdmin({ getState, backupNow, engine, syncStatus }) {
   const [invite, setInvite] = useState(null);
   const [error, setError] = useState('');
   const [meId, setMeId] = useState('');
+  const [recovery, setRecovery] = useState('');
   const load = async () => {
     try {
       const me = await api('/api/me');
@@ -563,6 +565,10 @@ export function TeamAdmin({ getState, backupNow, engine, syncStatus }) {
   const makeInvite = async (u) => {
     try { const r = await api(`/api/users/${u.id}/invite`, { method: 'POST' }); setInvite({ name: u.name, url: inviteUrl(r.token) }); setError(''); } catch (x) { setError(x.message); }
   };
+  const makeRecovery = async () => {
+    if (!confirm('Créer un nouveau code de secours ? L’ancien ne fonctionnera plus.')) return;
+    try { const r = await api('/api/auth/recovery-code', { method: 'POST', body: {} }); setRecovery(r.recoveryCode); setError(''); } catch (x) { setError(x.message); }
+  };
   const setActive = async (u, active) => {
     if (!active && !confirm(`Couper immédiatement l’accès de ${u.name} ?`)) return;
     try { await api(`/api/users/${u.id}`, { method: 'PATCH', body: { active } }); if (!active) setInvite(null); await load(); } catch (x) { setError(x.message); }
@@ -580,6 +586,7 @@ export function TeamAdmin({ getState, backupNow, engine, syncStatus }) {
         <TransferPanel getState={getState} backupNow={backupNow} engine={engine} syncStatus={syncStatus} onDone={load} />
         {users.map((u) => <div key={u.id} className={'team-member' + (u.active ? '' : ' off')}><b>{u.name}</b><br /><small>{ROLES[u.role]}{u.email ? ' · ' + u.email : ''}{['chef', 'ouvrier'].includes(u.role) ? ' · ' + u.projectIds.length + ' chantier(s)' : ''}{u.active ? '' : ' · Désactivé'}</small><div className="chips">{u.active && u.id !== meId && <button onClick={() => makeInvite(u)}><QrCode /> Inviter</button>}{u.role !== 'direction' && (u.active ? <button className="danger" onClick={() => setActive(u, false)}>Couper l’accès</button> : <button onClick={() => setActive(u, true)}>Réactiver</button>)}</div></div>)}
         {invite && <div className="qr-box"><b>Invitation de {invite.name}</b><p>À scanner une seule fois avec son téléphone. Valable 7 jours.</p><img src={qrImage(invite.url)} alt={'QR code d’invitation de ' + invite.name} /><code>{invite.url}</code><div className="chips"><button onClick={() => navigator.clipboard?.writeText(invite.url)}>Copier le lien</button><button onClick={() => setInvite(null)}>Masquer</button></div></div>}
+        {SAAS && <div className="qr-box"><b>Code de secours</b><p>Il vous redonne l’accès si vous perdez ce téléphone. Notez-le sur papier et gardez-le en lieu sûr.</p>{recovery ? <><span className="recovery-code">{recovery}</span><div className="chips"><button onClick={() => setRecovery('')}>J’ai noté mon code</button></div></> : <button className="secondary wide" onClick={makeRecovery}>Créer un nouveau code de secours</button>}</div>}
         {error && <p className="error" role="alert">{error}</p>}
         <MemberForm workspace={workspace} onSaved={load} />
       </>}

@@ -14,6 +14,28 @@ const MAX_PIN_FAILURES = 5;
 const REVOKE_AFTER_FAILURES = 20;
 const LOCK_SECONDS = 15 * 60;
 const MAX_BODY = 1800000;
+// Une entreprise suspendue (companies.active = 0) ne peut plus rien ouvrir. L'entreprise d'origine
+// (« main ») n'a pas de ligne dans companies : elle n'est jamais suspendue.
+const COMPANY_OPEN = 'NOT EXISTS (SELECT 1 FROM companies c WHERE c.id=u.company_id AND c.active=0)';
+const SUSPENDED = 'L’accès de cette entreprise est suspendu. Contactez SoBara.';
+async function companySuspended(env, companyId) {
+  if (!companyId || companyId === MAIN) return false;
+  const row = await env.DB.prepare('SELECT active FROM companies WHERE id=?').bind(companyId).first();
+  return !!row && !row.active;
+}
+// Code de secours de la direction : 12 caractères faciles à recopier (sans 0/O ni 1/I/L), environ 60 bits.
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function newRecoveryCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const chars = Array.from(bytes, (b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]).join('');
+  return chars.slice(0, 4) + '-' + chars.slice(4, 8) + '-' + chars.slice(8);
+}
+const normalizeRecovery = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+async function setRecoveryCode(env, userId) {
+  const code = newRecoveryCode();
+  await env.DB.prepare('UPDATE users SET recovery_hash=? WHERE id=?').bind(await sha256('recovery:' + normalizeRecovery(code)), userId).run();
+  return code;
+}
 
 const encoder = new TextEncoder();
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -84,7 +106,7 @@ export async function startSession(env, url, userId) {
 async function currentUser(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
-  const row = await env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1')
+  const row = await env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1 AND ' + COMPANY_OPEN)
     .bind(await sha256(token), nowSeconds()).first();
   return row ? publicUser(row) : null;
 }
@@ -176,14 +198,16 @@ async function createCompany(request, env, url) {
   const salt = randomToken();
   await env.DB.prepare('INSERT INTO devices(id,secret_hash,user_id,pin_salt,pin_hash,created_at) VALUES(?,?,?,?,?,?)')
     .bind(crypto.randomUUID(), await sha256(secret), userId, salt, await pinHash(String(body.pin), salt), now).run();
+  const recoveryCode = await setRecoveryCode(env, userId);
   const row = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(userId).first();
-  return reply({ deviceSecret: secret, user: publicUser(row), workspace: { revision: 1, data } }, 201, [await startSession(env, url, userId)]);
+  return reply({ deviceSecret: secret, recoveryCode, user: publicUser(row), workspace: { revision: 1, data } }, 201, [await startSession(env, url, userId)]);
 }
 async function findInvite(env, token) {
   if (typeof token !== 'string' || !token) fail(400, 'Invitation invalide.');
   const row = await env.DB.prepare('SELECT i.expires_at,i.used_at,u.* FROM invites i JOIN users u ON u.id=i.user_id WHERE i.token_hash=? AND u.active=1')
     .bind(await sha256(token)).first();
   if (!row || row.used_at || row.expires_at < nowSeconds()) fail(410, 'Invitation expirée ou déjà utilisée. Demandez-en une nouvelle.');
+  if (await companySuspended(env, row.company_id)) fail(403, SUSPENDED);
   return row;
 }
 async function inviteInfo(request, env) {
@@ -207,9 +231,10 @@ async function pinLogin(request, env, url) {
   const body = await readJson(request);
   const wrong = () => fail(401, 'Code incorrect.');
   if (typeof body.secret !== 'string' || !/^\d{4}$/.test(String(body.pin))) wrong();
-  const device = await env.DB.prepare('SELECT d.*,u.active FROM devices d JOIN users u ON u.id=d.user_id WHERE d.secret_hash=?')
+  const device = await env.DB.prepare('SELECT d.*,u.active,u.company_id FROM devices d JOIN users u ON u.id=d.user_id WHERE d.secret_hash=?')
     .bind(await sha256(body.secret)).first();
   if (!device || device.revoked || !device.active) wrong();
+  if (await companySuspended(env, device.company_id)) fail(403, SUSPENDED);
   // L'essai est compté en une seule opération, avant la vérification :
   // des requêtes simultanées ne peuvent donc pas dépasser la limite.
   const now = nowSeconds();
@@ -260,7 +285,56 @@ async function googleCallback(request, env, url) {
   if (!issuerOk || claims.aud !== env.GOOGLE_CLIENT_ID || !(claims.exp > nowSeconds()) || claims.email_verified !== true || !claims.email) return back('google');
   const row = await env.DB.prepare('SELECT * FROM users WHERE email=? AND active=1').bind(String(claims.email).toLowerCase()).first();
   if (!row) return back('compte');
+  if (await companySuspended(env, row.company_id)) return back('suspendue');
   return redirect('/#connecte', [clear, await startSession(env, url, row.id)]);
+}
+// Code de secours : la direction qui a perdu son téléphone (ou vidé son navigateur) revient avec
+// le code noté à l'inscription et choisit un nouveau code à 4 chiffres. Les anciens appareils et
+// sessions sont coupés, et un nouveau code de secours remplace celui qui vient de servir.
+async function recover(request, env, url) {
+  const body = await readJson(request);
+  const code = normalizeRecovery(body.code);
+  if (code.length !== 12) fail(400, 'Le code de secours a 12 caractères (ex. : ABCD-EFGH-JKMN).');
+  if (!/^\d{4}$/.test(String(body.pin))) fail(400, 'Choisissez un code à 4 chiffres.');
+  const row = await env.DB.prepare("SELECT * FROM users WHERE recovery_hash=? AND active=1 AND role='direction'").bind(await sha256('recovery:' + code)).first();
+  if (!row) fail(401, 'Code de secours incorrect.');
+  if (await companySuspended(env, row.company_id)) fail(403, SUSPENDED);
+  await endAccess(env, row.id);
+  const secret = randomToken();
+  const salt = randomToken();
+  await env.DB.prepare('INSERT INTO devices(id,secret_hash,user_id,pin_salt,pin_hash,created_at) VALUES(?,?,?,?,?,?)')
+    .bind(crypto.randomUUID(), await sha256(secret), row.id, salt, await pinHash(String(body.pin), salt), new Date().toISOString()).run();
+  const recoveryCode = await setRecoveryCode(env, row.id);
+  return reply({ deviceSecret: secret, recoveryCode, user: publicUser(row) }, 200, [await startSession(env, url, row.id)]);
+}
+async function newRecovery(request, env) {
+  const me = await requireManager(request, env);
+  return reply({ recoveryCode: await setRecoveryCode(env, me.id) }, 201);
+}
+// Administration de SoBara (vous, avec la clé privée BACKUP_TOKEN) : voir et suspendre des entreprises.
+async function requireOperator(request, env) {
+  if (!env.BACKUP_TOKEN || env.BACKUP_TOKEN.length < 32) fail(503, 'Clé privée non configurée.');
+  if (!await sameSecret(request.headers.get('Authorization') || '', 'Bearer ' + env.BACKUP_TOKEN)) fail(401, 'Clé privée incorrecte.');
+}
+async function listCompanies(request, env) {
+  await requireOperator(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT c.id,c.name,c.phone,c.active,c.created_at,
+       (SELECT COUNT(*) FROM users u WHERE u.company_id=c.id AND u.active=1) AS users,
+       (SELECT MAX(updated_at) FROM workspaces w WHERE w.company_id=c.id) AS updated_at
+     FROM companies c ORDER BY c.created_at DESC`,
+  ).all();
+  return reply({ companies: results.map((c) => ({ id: c.id, name: c.name, phone: c.phone, active: !!c.active, createdAt: c.created_at, users: Number(c.users), updatedAt: c.updated_at || '' })) });
+}
+async function setCompanyActive(request, env, id) {
+  await requireOperator(request, env);
+  const body = await readJson(request);
+  if (typeof body.active !== 'boolean') fail(400, 'Indiquez active : true ou false.');
+  const done = await env.DB.prepare('UPDATE companies SET active=? WHERE id=?').bind(body.active ? 1 : 0, id).run();
+  if (done.meta.changes !== 1) fail(404, 'Entreprise introuvable.');
+  // Suspendre coupe tout de suite les sessions ouvertes (les appareils restent, pour la réactivation).
+  if (!body.active) await env.DB.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id=?)').bind(id).run();
+  return reply({ id, active: body.active });
 }
 async function logout(request, env, url) {
   const token = readCookie(request, SESSION_COOKIE);
@@ -428,7 +502,7 @@ const publicEntry = (row) => ({
   id: row.id, kind: row.kind, projectId: row.project_id, userName: row.user_name, data: JSON.parse(row.data), status: row.status,
   accountId: row.account_id || '', reason: row.reason || '', createdAt: row.created_at, decidedAt: row.decided_at || '', appliedAt: row.applied_at || '', applyError: row.apply_error || '', hasPhoto: !!row.has_photo, hasAudio: !!row.has_audio, messages: Number(row.messages || 0),
 });
-const ENTRY_COLUMNS = 'id,kind,project_id,user_id,user_name,data,status,account_id,reason,created_at,decided_at,applied_at,apply_error,company_id,photo IS NOT NULL AS has_photo,audio IS NOT NULL AS has_audio,(SELECT COUNT(*) FROM messages m WHERE m.thread_id=entries.id) AS messages';
+const ENTRY_COLUMNS = 'id,kind,project_id,user_id,user_name,data,status,account_id,reason,created_at,decided_at,applied_at,apply_error,company_id,(photo IS NOT NULL OR photo_key IS NOT NULL) AS has_photo,(audio IS NOT NULL OR audio_key IS NOT NULL) AS has_audio,(SELECT COUNT(*) FROM messages m WHERE m.thread_id=entries.id) AS messages';
 async function visibleProjects(env, user) {
   const current = await readWorkspace(env, user.companyId);
   if (!current) return { current: null, ids: new Set() };
@@ -498,10 +572,20 @@ async function createEntry(request, env, ctx) {
   if (body.kind === 'photo' && !photo) fail(400, 'Ajoutez une photo.');
   if (photo || audio) {
     const since = new Date(Date.now() - 86400000).toISOString();
-    const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE user_id=? AND created_at>? AND (photo IS NOT NULL OR audio IS NOT NULL)').bind(user.id, since).first();
+    const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM entries WHERE user_id=? AND created_at>? AND (photo IS NOT NULL OR audio IS NOT NULL OR photo_key IS NOT NULL OR audio_key IS NOT NULL)').bind(user.id, since).first();
     if (Number(mine?.n || 0) >= MEDIA_PER_DAY) fail(429, 'Trop de photos ou de messages vocaux envoyés aujourd’hui. Réessayez demain.');
-    const used = await env.DB.prepare('SELECT COALESCE(SUM(LENGTH(photo)),0)+COALESCE(SUM(LENGTH(audio)),0) AS n FROM entries WHERE company_id=?').bind(user.companyId).first();
-    if (Number(used?.n || 0) + (photo?.length || 0) + (audio?.length || 0) > MEDIA_QUOTA) fail(507, 'L’espace pour les photos et messages vocaux de l’entreprise est plein. Contactez SoBara.');
+    if (await mediaUsed(env, user.companyId) + (photo?.length || 0) + (audio?.length || 0) > MEDIA_QUOTA) fail(507, 'L’espace pour les photos et messages vocaux de l’entreprise est plein. Contactez SoBara.');
+  }
+  // Avec le stockage de fichiers (R2, liaison MEDIA), la base ne garde que l'adresse du fichier :
+  // elle reste petite quel que soit le nombre d'entreprises. Sans R2, tout reste dans la base comme avant.
+  const mediaBytes = (photo?.length || 0) + (audio?.length || 0);
+  let photoKey = null, audioKey = null;
+  if (env.MEDIA && (photo || audio)) {
+    const known = await env.DB.prepare('SELECT id FROM entries WHERE id=?').bind(id).first();
+    if (!known) {
+      if (photo) { photoKey = `${user.companyId}/${id}/photo`; await env.MEDIA.put(photoKey, photo); photo = null; }
+      if (audio) { audioKey = `${user.companyId}/${id}/audio`; await env.MEDIA.put(audioKey, audio); audio = null; }
+    }
   }
   // L'argent sort de la caisse confiée à la personne (celle du chantier si elle en a une) ;
   // la direction peut encore la changer au moment de valider.
@@ -515,8 +599,8 @@ async function createEntry(request, env, ctx) {
     } else if (held.length) accountId = (held.find((a) => a.projectId === body.projectId) || held[0]).id;
   }
   const status = MONEY_KINDS.includes(body.kind) ? 'pending' : body.kind === 'incident' ? 'open' : 'info';
-  const saved = await env.DB.prepare('INSERT OR IGNORE INTO entries(id,kind,project_id,user_id,user_name,data,photo,audio,status,account_id,created_at,company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, body.kind, body.projectId, user.id, user.name, JSON.stringify(data), photo, audio, status, accountId, new Date().toISOString(), user.companyId).run();
+  const saved = await env.DB.prepare('INSERT OR IGNORE INTO entries(id,kind,project_id,user_id,user_name,data,photo,audio,photo_key,audio_key,media_bytes,status,account_id,created_at,company_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, body.kind, body.projectId, user.id, user.name, JSON.stringify(data), photo, audio, photoKey, audioKey, mediaBytes, status, accountId, new Date().toISOString(), user.companyId).run();
   if (saved.meta.changes !== 1) {
     const existing = await env.DB.prepare('SELECT user_id FROM entries WHERE id=?').bind(id).first();
     if (existing?.user_id !== user.id) fail(409, 'Identifiant déjà utilisé.');
@@ -524,6 +608,17 @@ async function createEntry(request, env, ctx) {
   const row = await env.DB.prepare(`SELECT ${ENTRY_COLUMNS} FROM entries WHERE id=?`).bind(id).first();
   await alert(env, ctx, request, user, (u, ids) => u.role !== 'ouvrier' && entryAllowed(row, u, ids));
   return reply({ entry: publicEntry(row) }, 201);
+}
+// Place occupée par les photos et vocaux d'une entreprise (dans la base ou dans R2).
+async function mediaUsed(env, companyId) {
+  const used = await env.DB.prepare('SELECT COALESCE(SUM(CASE WHEN media_bytes>0 THEN media_bytes ELSE COALESCE(LENGTH(photo),0)+COALESCE(LENGTH(audio),0) END),0) AS n FROM entries WHERE company_id=?').bind(companyId).first();
+  return Number(used?.n || 0);
+}
+async function readMedia(env, inline, key) {
+  if (inline) return inline;
+  if (!key || !env.MEDIA) return null;
+  const obj = await env.MEDIA.get(key);
+  return obj ? await obj.text() : null;
 }
 async function listEntries(request, env) {
   const user = await requireUser(request, env);
@@ -534,17 +629,21 @@ async function listEntries(request, env) {
 }
 async function entryPhoto(request, env, id) {
   const user = await requireUser(request, env);
-  const row = await env.DB.prepare('SELECT kind,project_id,user_id,data,photo,company_id FROM entries WHERE id=?').bind(id).first();
+  const row = await env.DB.prepare('SELECT kind,project_id,user_id,data,photo,photo_key,company_id FROM entries WHERE id=?').bind(id).first();
   const { ids } = await visibleProjects(env, user);
-  if (!row || !(row.company_id === user.companyId) || !entryAllowed(row, user, ids) || !row.photo) fail(404, 'Photo introuvable.');
-  return reply({ photo: row.photo });
+  if (!row || !(row.company_id === user.companyId) || !entryAllowed(row, user, ids)) fail(404, 'Photo introuvable.');
+  const photo = await readMedia(env, row.photo, row.photo_key);
+  if (!photo) fail(404, 'Photo introuvable.');
+  return reply({ photo });
 }
 async function entryAudio(request, env, id) {
   const user = await requireUser(request, env);
-  const row = await env.DB.prepare('SELECT kind,project_id,user_id,data,audio,company_id FROM entries WHERE id=?').bind(id).first();
+  const row = await env.DB.prepare('SELECT kind,project_id,user_id,data,audio,audio_key,company_id FROM entries WHERE id=?').bind(id).first();
   const { ids } = await visibleProjects(env, user);
-  if (!row || !(row.company_id === user.companyId) || !entryAllowed(row, user, ids) || !row.audio) fail(404, 'Message vocal introuvable.');
-  return reply({ audio: row.audio });
+  if (!row || !(row.company_id === user.companyId) || !entryAllowed(row, user, ids)) fail(404, 'Message vocal introuvable.');
+  const audio = await readMedia(env, row.audio, row.audio_key);
+  if (!audio) fail(404, 'Message vocal introuvable.');
+  return reply({ audio });
 }
 async function decideEntry(request, env, id, ctx) {
   const user = await requireManager(request, env);
@@ -961,6 +1060,11 @@ export async function handleTeam(request, env, ctx) {
     if (method === 'GET' && path === '/api/auth/google/start') return googleStart(env, url);
     if (method === 'GET' && path === '/api/auth/google/callback') return await googleCallback(request, env, url);
     if (method === 'POST' && path === '/api/auth/logout') return await logout(request, env, url);
+    if (method === 'POST' && path === '/api/auth/recover') return await recover(request, env, url);
+    if (method === 'POST' && path === '/api/auth/recovery-code') return await newRecovery(request, env);
+    if (method === 'GET' && path === '/api/admin/companies') return await listCompanies(request, env);
+    const company = path.match(/^\/api\/admin\/companies\/([\w-]{1,64})$/);
+    if (company && method === 'POST') return await setCompanyActive(request, env, company[1]);
     if (method === 'GET' && path === '/api/config') return reply({ google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), signup: env.SIGNUP === '1' });
     if (method === 'POST' && path === '/api/presence') return await createPresence(request, env, ctx);
     if (method === 'GET' && path === '/api/push/key') return await pushKey(request, env);

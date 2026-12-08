@@ -10,6 +10,7 @@ export function Welcome() {
   const [form, setForm] = useState({ company: '', name: '', phone: '', pin: '', pin2: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [code, setCode] = useState('');
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const submit = async (e) => {
     e.preventDefault();
@@ -25,7 +26,23 @@ export function Welcome() {
       localStorage.setItem('gba-web-v3', JSON.stringify(d.workspace.data));
       writeSync({ enabled: true, revision: d.workspace.revision, syncedAt: d.workspace.data.updatedAt, companyId: d.user.companyId });
       localStorage.setItem('gba-device', d.deviceSecret);
-      location.replace('/');
+      // Le code de secours n'est montré qu'une fois : il redonne l'accès si le téléphone est perdu.
+      setCode(d.recoveryCode); setStep('code'); setBusy(false);
+    } catch (x) { setError(x.message === 'Failed to fetch' ? 'Pas de connexion Internet. Réessayez.' : x.message); setBusy(false); }
+  };
+  // Nouveau téléphone : le code de secours noté à l'inscription redonne l'accès à la direction.
+  const recover = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (!/^\d{4}$/.test(form.pin)) { setError('Le code doit avoir 4 chiffres.'); return; }
+    if (form.pin !== form.pin2) { setError('Les deux codes sont différents.'); return; }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/recover', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: form.recovery, pin: form.pin }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(d.error || 'Récupération impossible pour le moment.');
+      localStorage.setItem('gba-device', d.deviceSecret);
+      setCode(d.recoveryCode); setStep('code'); setBusy(false);
     } catch (x) { setError(x.message === 'Failed to fetch' ? 'Pas de connexion Internet. Réessayez.' : x.message); setBusy(false); }
   };
   return <main className="demo-gate welcome">
@@ -38,8 +55,26 @@ export function Welcome() {
         <button type="button" onClick={() => setStep('signup')}><Buildings size={34} /><span><b>Créer l’espace de mon entreprise</b><small>Gratuit pour commencer. Vous ajouterez votre logo et votre équipe ensuite.</small></span></button>
         <button type="button" onClick={() => setStep('join')}><QrCode size={34} /><span><b>Je fais partie d’une équipe</b><small>Chef de chantier, gestionnaire ou ouvrier : rejoignez votre entreprise.</small></span></button>
       </div>
+      <button type="button" className="text" onClick={() => { setError(''); setStep('recover'); }}>J’ai perdu l’accès à mon espace (code de secours)</button>
       <InstallCard />
     </>}
+    {step === 'code' && <div className="welcome-box">
+      <h2>Votre code de secours</h2>
+      <p>Si vous perdez ce téléphone, ce code vous redonne l’accès à votre entreprise. <b>Notez-le sur papier</b> et gardez-le en lieu sûr : il ne sera plus affiché.</p>
+      <span className="recovery-code">{code}</span>
+      <label className="recovery-check"><input type="checkbox" checked={!!form.noted} onChange={(e) => set('noted', e.target.checked)} />J’ai noté mon code de secours</label>
+      <button className="primary wide" type="button" disabled={!form.noted} onClick={() => location.replace('/')}>Continuer</button>
+    </div>}
+    {step === 'recover' && <form className="welcome-box member-form" onSubmit={recover}>
+      <button type="button" className="member-back" onClick={() => setStep('choice')}><ArrowLeft size={20} /> Retour</button>
+      <h2>Retrouver mon accès</h2>
+      <p className="subtle">Réservé à la direction. Saisissez le code de secours noté à la création de votre espace, puis choisissez un nouveau code à 4 chiffres. Vos anciens téléphones seront déconnectés.</p>
+      <label>Code de secours<input required autoCapitalize="characters" autoComplete="off" maxLength="20" value={form.recovery || ''} onChange={(e) => set('recovery', e.target.value)} placeholder="ABCD-EFGH-JKMN" /></label>
+      <label>Nouveau code à 4 chiffres<input required inputMode="numeric" type="password" maxLength="4" value={form.pin} onChange={(e) => set('pin', e.target.value.replace(/\D/g, ''))} /></label>
+      <label>Répétez le code<input required inputMode="numeric" type="password" maxLength="4" value={form.pin2} onChange={(e) => set('pin2', e.target.value.replace(/\D/g, ''))} /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary wide" type="submit" disabled={busy}>{busy ? 'Vérification…' : 'Retrouver mon accès'}</button>
+    </form>}
     {step === 'join' && <div className="welcome-box">
       <button type="button" className="member-back" onClick={() => setStep('choice')}><ArrowLeft size={20} /> Retour</button>
       <h2>Rejoindre mon équipe</h2>
