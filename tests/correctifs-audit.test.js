@@ -7,7 +7,7 @@ import { apply } from '../src/domain.js';
 
 // Corrections de l'audit SoBara : suspension d'une entreprise, code de secours, photos et vocaux dans R2.
 const KEY = 'cle-de-test-avec-plus-de-trente-deux-caracteres';
-const MIGRATIONS = ['0001_workspace.sql', '0002_team.sql', '0003_entries.sql', '0004_requests.sql', '0005_presence.sql', '0006_companies.sql', '0007_limits.sql', '0008_push.sql', '0009_audit.sql'];
+const MIGRATIONS = ['0001_workspace.sql', '0002_team.sql', '0003_entries.sql', '0004_requests.sql', '0005_presence.sql', '0006_companies.sql', '0007_limits.sql', '0008_push.sql', '0009_audit.sql', '0010_abonnement.sql'];
 function fakeR2() {
   const files = new Map();
   return { files, put: async (k, v) => { files.set(k, String(v)); }, get: async (k) => (files.has(k) ? { text: async () => files.get(k) } : null), delete: async (k) => { files.delete(k); } };

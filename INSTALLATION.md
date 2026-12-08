@@ -7,3 +7,32 @@ Cloudflare Workers : connecter le dépôt GitHub, branche main. Compilation : np
 Données : sauvegarde locale dans le navigateur, export/import JSON. La sauvegarde cloud manuelle nécessite D1, binding DB, migration migrations/0001_workspace.sql et secret BACKUP_TOKEN de 32 caractères minimum. Ne jamais déposer de secret sur GitHub.
 
 Vérification déjà effectuée : 15 tests métier réussis et compilation réussie. Le parcours client, devis, facture, encaissement, chantier, dépenses et transfert de caisse est implémenté. OCR, synchronisation multiutilisateur et signature numérique restent à finaliser. Aucun déploiement Cloudflare confirmé. Tester avec des données fictives avant utilisation réelle.
+
+## SoBara : abonnement, autorisation et console d'administration (version 3.5.0)
+
+Règles appliquées par le serveur, entreprise par entreprise :
+
+1. **Autorisation** (`APPROVAL = "1"`) : une entreprise qui s'inscrit attend votre accord. Elle voit « En attente d'autorisation » et ne peut rien faire d'autre.
+2. **Essai gratuit** tant que le total de ses factures (non annulées) ne dépasse pas **1 000 000 FCFA**.
+3. **Délai de grâce** : dès que l'essai est dépassé, ou que l'abonnement payé arrive à échéance, l'entreprise passe **7 jours en lecture seule** (elle consulte, mais rien n'est enregistré en ligne), avec un bandeau qui indique la date de coupure.
+4. **Blocage** ensuite : toute l'équipe voit « Accès suspendu ». Les données sont conservées.
+5. **Paiement** : le client paie (Orange Money, Wave, virement…) ; vous ouvrez **/operateur**, saisissez la clé privée `BACKUP_TOKEN`, et touchez « +1 mois payé » ou « +12 mois payés ». L'accès revient aussitôt.
+
+Mise en service (une seule fois) :
+
+```
+npx wrangler d1 migrations apply sobara --remote -c wrangler.sobara.jsonc
+npx wrangler secret put BACKUP_TOKEN -c wrangler.sobara.jsonc
+npm run deploy:sobara
+```
+
+Renseignez `PRICE_TEXT` et `PAY_TEXT` dans `wrangler.sobara.jsonc` avant de déployer.
+
+Connexion Google : créez un identifiant OAuth « Application Web » dans Google Cloud Console, avec l'adresse de redirection `https://sobara.generalbtpafrique.workers.dev/api/auth/google/callback`, puis :
+
+```
+npx wrangler secret put GOOGLE_CLIENT_ID -c wrangler.sobara.jsonc
+npx wrangler secret put GOOGLE_CLIENT_SECRET -c wrangler.sobara.jsonc
+```
+
+Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient à une seule entreprise.

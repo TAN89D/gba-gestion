@@ -18,6 +18,43 @@ const MAX_BODY = 1800000;
 // (« main ») n'a pas de ligne dans companies : elle n'est jamais suspendue.
 const COMPANY_OPEN = 'NOT EXISTS (SELECT 1 FROM companies c WHERE c.id=u.company_id AND c.active=0)';
 const SUSPENDED = 'L’accès de cette entreprise est suspendu. Contactez SoBara.';
+// ---- Abonnement SoBara ----
+// Essai gratuit tant que les factures émises ne dépassent pas 1 000 000 FCFA. Au-delà, ou quand
+// l'abonnement payé arrive à échéance : 7 jours en lecture seule (délai de grâce), puis blocage.
+export const TRIAL_LIMIT = 1000000;
+export const GRACE_DAYS = 7;
+const DAY_MS = 86400000;
+const nextDay = (date) => new Date(Date.parse(date + 'T00:00:00Z') + DAY_MS).toISOString().slice(0, 10);
+export function accessOf(c, now = new Date()) {
+  // L'entreprise d'origine (GBA, « main ») n'a pas d'abonnement.
+  if (!c || !c.id) return { state: 'paid' };
+  const base = { billed: Number(c.billed_total || 0), limit: TRIAL_LIMIT, paidUntil: c.paid_until || '' };
+  if (!c.active) return { ...base, state: 'blocked' };
+  if (!c.approved_at) return { ...base, state: 'pending' };
+  const today = now.toISOString().slice(0, 10);
+  if (c.paid_until && c.paid_until >= today) return { ...base, state: 'paid' };
+  const dueSince = c.paid_until ? nextDay(c.paid_until) : String(c.trial_over_at || '').slice(0, 10);
+  if (!dueSince) return { ...base, state: 'trial' };
+  const ends = Date.parse(dueSince + 'T00:00:00Z') + GRACE_DAYS * DAY_MS;
+  if (now.getTime() < ends) return { ...base, state: 'grace', dueSince, graceEnds: new Date(ends).toISOString().slice(0, 10), daysLeft: Math.ceil((ends - now.getTime()) / DAY_MS) };
+  return { ...base, state: 'locked', dueSince };
+}
+// Total facturé (factures non annulées), mis à jour à chaque enregistrement des données.
+export const billedOf = (data) => (data?.invoices || []).filter((i) => !i.void).reduce((n, i) => n + docTotal(i), 0);
+async function trackBilling(env, companyId, data) {
+  if (!companyId || companyId === MAIN) return;
+  const billed = billedOf(data);
+  await env.DB.prepare('UPDATE companies SET billed_total=?, trial_over_at=CASE WHEN trial_over_at IS NULL AND ?>? THEN ? ELSE trial_over_at END WHERE id=?')
+    .bind(billed, billed, TRIAL_LIMIT, new Date().toISOString(), companyId).run();
+}
+// Ce qui reste permis selon l'état de l'abonnement.
+const ALWAYS_OPEN = ['/api/me'];
+const GRACE_WRITES = ['/api/push/subscribe', '/api/push/unsubscribe', '/api/auth/recovery-code'];
+const ACCESS_TEXT = {
+  pending: 'Votre entreprise attend l’autorisation de SoBara. Vous serez prévenu dès qu’elle est validée.',
+  locked: 'Accès suspendu : l’abonnement n’est pas réglé. Contactez SoBara pour le renouveler.',
+  grace: 'Abonnement requis : SoBara est en lecture seule jusqu’au paiement.',
+};
 async function companySuspended(env, companyId) {
   if (!companyId || companyId === MAIN) return false;
   const row = await env.DB.prepare('SELECT active FROM companies WHERE id=?').bind(companyId).first();
@@ -106,9 +143,11 @@ export async function startSession(env, url, userId) {
 async function currentUser(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
-  const row = await env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1 AND ' + COMPANY_OPEN)
+  const row = await env.DB.prepare('SELECT u.*,c.id AS c_id,c.active AS c_active,c.approved_at AS c_approved,c.paid_until AS c_paid,c.trial_over_at AS c_trial,c.billed_total AS c_billed FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN companies c ON c.id=u.company_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1 AND ' + COMPANY_OPEN)
     .bind(await sha256(token), nowSeconds()).first();
-  return row ? publicUser(row) : null;
+  if (!row) return null;
+  const access = accessOf(row.c_id ? { id: row.c_id, active: row.c_active, approved_at: row.c_approved, paid_until: row.c_paid, trial_over_at: row.c_trial, billed_total: row.c_billed } : null);
+  return { ...publicUser(row), access };
 }
 // Quand il reste moins de 20 jours, la session repart pour 30 jours (cookie renouvelé).
 async function refreshSession(request, env, url) {
@@ -123,6 +162,10 @@ async function refreshSession(request, env, url) {
 async function requireUser(request, env) {
   const user = await currentUser(request, env);
   if (!user) fail(401, 'Connexion requise.');
+  const path = new URL(request.url).pathname;
+  const state = user.access?.state;
+  if ((state === 'pending' || state === 'locked') && !ALWAYS_OPEN.includes(path)) fail(state === 'pending' ? 403 : 402, ACCESS_TEXT[state]);
+  if (state === 'grace' && request.method !== 'GET' && !GRACE_WRITES.includes(path)) fail(402, ACCESS_TEXT.grace);
   return user;
 }
 async function requireManager(request, env) {
@@ -176,6 +219,9 @@ async function createCompany(request, env, url) {
   const company = shortText(body.company, 80, 'Nom de l’entreprise');
   const name = shortText(body.name, 80, 'Votre nom');
   const phone = shortText(body.phone, 30, 'Téléphone');
+  const email = String(body.email ?? '').trim().toLowerCase();
+  if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)) fail(400, 'Adresse e-mail invalide.');
+  if (email && await env.DB.prepare('SELECT 1 FROM users WHERE email=?').bind(email).first()) fail(409, 'Cette adresse e-mail est déjà utilisée par un compte SoBara.');
   if (!company || !name) fail(400, 'Indiquez le nom de l’entreprise et votre nom.');
   if (!/^\d{4}$/.test(String(body.pin))) fail(400, 'Choisissez un code à 4 chiffres.');
   const ip = (request.headers.get('CF-Connecting-IP') || '').slice(0, 64);
@@ -189,18 +235,21 @@ async function createCompany(request, env, url) {
   const data = blankCompany({ company, phone, now });
   validate(data);
   // Le contrôle et l'ajout se font en une seule opération : des envois simultanés ne dépassent pas la limite.
-  const made = await env.DB.prepare("INSERT INTO companies(id,name,phone,active,created_at,ip) SELECT ?,?,?,1,?,? WHERE (? = '' OR (SELECT COUNT(*) FROM companies WHERE ip=? AND created_at>?) < 3) AND (SELECT COUNT(*) FROM companies WHERE created_at>?) < 200")
-    .bind(companyId, company, phone, now, ip, ip, ip, day, day).run();
+  // APPROVAL = "1" : la nouvelle entreprise attend l'accord de SoBara avant de pouvoir travailler.
+  const approvedAt = env.APPROVAL === '1' ? null : now;
+  const made = await env.DB.prepare("INSERT INTO companies(id,name,phone,active,created_at,ip,approved_at) SELECT ?,?,?,1,?,?,? WHERE (? = '' OR (SELECT COUNT(*) FROM companies WHERE ip=? AND created_at>?) < 3) AND (SELECT COUNT(*) FROM companies WHERE created_at>?) < 200")
+    .bind(companyId, company, phone, now, ip, approvedAt, ip, ip, day, day).run();
   if (made.meta.changes !== 1) fail(429, 'Trop d’inscriptions pour le moment. Réessayez demain ou contactez SoBara.');
   await env.DB.prepare('INSERT INTO workspaces(company_id,revision,payload,updated_at) VALUES(?,1,?,?)').bind(companyId, JSON.stringify(data), now).run();
-  await env.DB.prepare("INSERT INTO users(id,name,role,email,employee_id,project_ids,active,created_at,company_id) VALUES(?,?,'direction',NULL,NULL,'[]',1,?,?)").bind(userId, name, now, companyId).run();
+  await env.DB.prepare("INSERT INTO users(id,name,role,email,employee_id,project_ids,active,created_at,company_id) VALUES(?,?,'direction',?,NULL,'[]',1,?,?)").bind(userId, name, email || null, now, companyId).run();
   const secret = randomToken();
   const salt = randomToken();
   await env.DB.prepare('INSERT INTO devices(id,secret_hash,user_id,pin_salt,pin_hash,created_at) VALUES(?,?,?,?,?,?)')
     .bind(crypto.randomUUID(), await sha256(secret), userId, salt, await pinHash(String(body.pin), salt), now).run();
   const recoveryCode = await setRecoveryCode(env, userId);
   const row = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(userId).first();
-  return reply({ deviceSecret: secret, recoveryCode, user: publicUser(row), workspace: { revision: 1, data } }, 201, [await startSession(env, url, userId)]);
+  const access = accessOf({ id: companyId, active: 1, approved_at: approvedAt, billed_total: 0 });
+  return reply({ deviceSecret: secret, recoveryCode, user: { ...publicUser(row), access }, workspace: { revision: 1, data } }, 201, [await startSession(env, url, userId)]);
 }
 async function findInvite(env, token) {
   if (typeof token !== 'string' || !token) fail(400, 'Invitation invalide.');
@@ -316,25 +365,51 @@ async function requireOperator(request, env) {
   if (!env.BACKUP_TOKEN || env.BACKUP_TOKEN.length < 32) fail(503, 'Clé privée non configurée.');
   if (!await sameSecret(request.headers.get('Authorization') || '', 'Bearer ' + env.BACKUP_TOKEN)) fail(401, 'Clé privée incorrecte.');
 }
+const COMPANY_SQL = `SELECT c.*,
+   (SELECT COUNT(*) FROM users u WHERE u.company_id=c.id AND u.active=1) AS users,
+   (SELECT GROUP_CONCAT(COALESCE(u.email,''),' ') FROM users u WHERE u.company_id=c.id AND u.role='direction' AND u.active=1) AS emails,
+   (SELECT GROUP_CONCAT(u.name,', ') FROM users u WHERE u.company_id=c.id AND u.role='direction' AND u.active=1) AS bosses,
+   (SELECT MAX(updated_at) FROM workspaces w WHERE w.company_id=c.id) AS updated_at
+ FROM companies c`;
+const publicCompany = (c) => ({
+  id: c.id, name: c.name, phone: c.phone, bosses: c.bosses || '', emails: String(c.emails || '').trim(), active: !!c.active, approved: !!c.approved_at,
+  createdAt: c.created_at, users: Number(c.users || 0), updatedAt: c.updated_at || '', billed: Number(c.billed_total || 0), paidUntil: c.paid_until || '', note: c.note || '', access: accessOf(c),
+});
 async function listCompanies(request, env) {
   await requireOperator(request, env);
-  const { results } = await env.DB.prepare(
-    `SELECT c.id,c.name,c.phone,c.active,c.created_at,
-       (SELECT COUNT(*) FROM users u WHERE u.company_id=c.id AND u.active=1) AS users,
-       (SELECT MAX(updated_at) FROM workspaces w WHERE w.company_id=c.id) AS updated_at
-     FROM companies c ORDER BY c.created_at DESC`,
-  ).all();
-  return reply({ companies: results.map((c) => ({ id: c.id, name: c.name, phone: c.phone, active: !!c.active, createdAt: c.created_at, users: Number(c.users), updatedAt: c.updated_at || '' })) });
+  const { results } = await env.DB.prepare(COMPANY_SQL + ' ORDER BY c.created_at DESC').all();
+  return reply({ companies: results.map(publicCompany), limit: TRIAL_LIMIT, graceDays: GRACE_DAYS });
 }
+// Une seule route pour tout gérer : autoriser, suspendre, enregistrer un paiement, noter.
 async function setCompanyActive(request, env, id) {
   await requireOperator(request, env);
   const body = await readJson(request);
-  if (typeof body.active !== 'boolean') fail(400, 'Indiquez active : true ou false.');
-  const done = await env.DB.prepare('UPDATE companies SET active=? WHERE id=?').bind(body.active ? 1 : 0, id).run();
-  if (done.meta.changes !== 1) fail(404, 'Entreprise introuvable.');
+  const company = await env.DB.prepare('SELECT * FROM companies WHERE id=?').bind(id).first();
+  if (!company) fail(404, 'Entreprise introuvable.');
+  const sets = {};
+  if (body.active !== undefined) { if (typeof body.active !== 'boolean') fail(400, 'Indiquez active : true ou false.'); sets.active = body.active ? 1 : 0; }
+  if (body.approve !== undefined) { if (typeof body.approve !== 'boolean') fail(400, 'Indiquez approve : true ou false.'); sets.approved_at = body.approve ? (company.approved_at || new Date().toISOString()) : null; }
+  if (body.paidUntil !== undefined) {
+    if (body.paidUntil === '' || body.paidUntil === null) sets.paid_until = null;
+    else sets.paid_until = validDate(body.paidUntil);
+  }
+  if (body.addMonths !== undefined) {
+    const months = Number(body.addMonths);
+    if (!Number.isInteger(months) || months < 1 || months > 36) fail(400, 'Nombre de mois invalide (1 à 36).');
+    const today = new Date().toISOString().slice(0, 10);
+    const from = company.paid_until && company.paid_until >= today ? company.paid_until : today;
+    const d = new Date(from + 'T00:00:00Z');
+    d.setUTCMonth(d.getUTCMonth() + months);
+    sets.paid_until = d.toISOString().slice(0, 10);
+  }
+  if (body.note !== undefined) sets.note = shortText(body.note, 300, 'Note');
+  const keys = Object.keys(sets);
+  if (!keys.length) fail(400, 'Rien à changer.');
+  await env.DB.prepare(`UPDATE companies SET ${keys.map((k) => k + '=?').join(',')} WHERE id=?`).bind(...keys.map((k) => sets[k]), id).run();
   // Suspendre coupe tout de suite les sessions ouvertes (les appareils restent, pour la réactivation).
-  if (!body.active) await env.DB.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id=?)').bind(id).run();
-  return reply({ id, active: body.active });
+  if (sets.active === 0) await env.DB.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id=?)').bind(id).run();
+  const row = await env.DB.prepare(COMPANY_SQL + ' WHERE c.id=?').bind(id).first();
+  return reply({ company: publicCompany(row) });
 }
 async function logout(request, env, url) {
   const token = readCookie(request, SESSION_COOKIE);
@@ -393,6 +468,7 @@ async function importWorkspace(request, env) {
   const now = new Date().toISOString();
   const saved = await writeWorkspace(env, user.companyId, revision, payload, now);
   if (saved.meta.changes !== 1) fail(409, 'Une autre version existe sur le serveur.');
+  await trackBilling(env, user.companyId, merged);
   return reply({ revision: revision + 1, updatedAt: now });
 }
 async function action(request, env) {
@@ -411,7 +487,7 @@ async function action(request, env) {
     } catch (e) { fail(400, e.message || 'Action refusée.'); }
     const now = new Date().toISOString();
     const saved = await writeWorkspace(env, user.companyId, current.revision, JSON.stringify(next), now);
-    if (saved.meta.changes === 1) return reply({ revision: current.revision + 1, updatedAt: now });
+    if (saved.meta.changes === 1) { await trackBilling(env, user.companyId, next); return reply({ revision: current.revision + 1, updatedAt: now }); }
   }
   fail(409, 'Trop de modifications simultanées. Réessayez.');
 }
@@ -1074,7 +1150,7 @@ export async function handleTeam(request, env, ctx) {
     if (method === 'GET' && path === '/api/notifications') return await notifications(request, env, url);
     const follow = path.match(/^\/api\/suivi\/([\w-]{1,64})$/);
     if (follow && method === 'GET') return await clientFollow(env, follow[1]);
-    if (method === 'GET' && path === '/api/me') { const user = await requireUser(request, env); return reply({ user }, 200, await refreshSession(request, env, url)); }
+    if (method === 'GET' && path === '/api/me') { const user = await requireUser(request, env); return reply({ user, pay: { price: env.PRICE_TEXT || '', how: env.PAY_TEXT || '' } }, 200, await refreshSession(request, env, url)); }
     if (method === 'GET' && path === '/api/workspace') return await workspace(request, env);
     if (method === 'PUT' && path === '/api/workspace') return await importWorkspace(request, env);
     if (method === 'POST' && path === '/api/actions') return await action(request, env);

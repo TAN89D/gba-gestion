@@ -102,3 +102,17 @@
 .member-soon.tone-blue{color:#0a4f99;border-color:#bfd8f5;background:#f2f8ff}
 .member-soon.tone-red{color:#b42318;border-color:#f3c2b8;background:#fff6f3}
 .member-soon.tone-orange{color:#b45309;border-color:#f8d7a8;background:#fff8ee}
+/* Abonnement SoBara et console d'administration */
+.access-banner{margin:10px 12px}
+.access-banner small{display:block}
+.access-pay{margin-top:8px;padding:10px;border-radius:10px;background:#fff;border:1px solid #e3e8ef}
+.access-pay p{margin:4px 0}
+.access-screen h2{display:flex;align-items:center;gap:8px}
+.operator{max-width:900px;margin:0 auto;padding:16px}
+.operator-search{width:100%;margin:8px 0 12px}
+.operator-filters button.on{background:#0066cc;color:#fff;border-color:#0066cc}
+.operator-card small{display:block;margin-top:4px}
+.operator-tag{font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px}
+.operator-tag.ok{background:#e6f4ea;color:#1e6b34}
+.operator-tag.warn{background:#fff4e0;color:#8a5300}
+.operator-tag.bad{background:#fde8e8;color:#a01919}
