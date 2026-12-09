@@ -450,13 +450,19 @@ function TabContent({ tab, user, data, go, openSite, doAction, onReload }) {
   if (tab === 'orders') return list(data.orders, 'Aucune commande pour le moment.', (o) => <Card key={o.id} Icon={Package} title={o.description || o.number} sub={[o.number, nameOf(data.suppliers, o.supplierId), nameOf(data.projects, o.projectId)].filter(Boolean).join(' · ')} tag={o.status} />);
   return null;
 }
+
+// Après une actualisation, on rouvre le même onglet.
+const savedTab = (key) => { try { return sessionStorage.getItem(key) || 'home'; } catch { return 'home'; } };
+const keepTab = (key, tab) => { try { sessionStorage.setItem(key, tab); } catch { /* navigation privée */ } };
 function MemberSpace({ user, data, onRefresh, onReload, onLogout }) {
-  const [tab, setTab] = useState('home');
-  const [site, setSite] = useState(null);
+  const [tab, setTab] = useState(() => savedTab('gba-onglet-equipe'));
+  const [site, setSite] = useState(() => { try { return sessionStorage.getItem('gba-chantier-equipe') || null; } catch { return null; } });
+  useEffect(() => { keepTab('gba-onglet-equipe', tab); try { if (site) sessionStorage.setItem('gba-chantier-equipe', site); else sessionStorage.removeItem('gba-chantier-equipe'); } catch { /* navigation privée */ } }, [tab, site]);
   const [action, setAction] = useState(null);
   const [sent, setSent] = useState('');
   const doAction = (type, projectId) => { setAction({ type, projectId }); setSent(''); window.scrollTo(0, 0); };
   const tabs = tabsFor(user, data);
+  if (data && tab !== 'home' && !tabs.some(([k]) => k === tab)) setTab('home');
   const open = (k) => { setTab(k); setSite(null); setAction(null); setSent(''); window.scrollTo(0, 0); };
   const openSite = (id) => { setSite(id); window.scrollTo(0, 0); };
   const project = site && data?.projects.find((p) => p.id === site);

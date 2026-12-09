@@ -62,3 +62,8 @@ Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient
 
 - **Exporter les paiements** (menu Plus, page Équipe, fiche ouvrier, Rapports) : période (ce mois, mois dernier, trimestre, année, année dernière, tout, ou dates choisies), type (ouvriers, fournisseurs, autres dépenses, argent reçu des clients), personne et chantier. Fichier **Excel** (CSV pour Excel en français) ou **PDF** avec totaux des sorties, des entrées et solde.
 - **Conservation** : un paiement n'est jamais supprimé ; il ne peut qu'être annulé avec un motif et reste dans l'historique (export possible avec « Inclure les paiements annulés »). Les données sont gardées sur le serveur sans limite de durée, et la sauvegarde reste possible dans Paramètres.
+
+## Version 3.9.1
+
+- **Actualiser la page** garde l'écran ouvert (page et fiche de la direction, onglet et chantier de l'équipe, onglet de l'administration) au lieu de revenir à l'accueil.
+- **Factures conformes aux usages maliens** : NIF et RCCM du client (fiche client), total HT, montant de la TVA et total TTC détaillés. Rappel : NIF et RCCM de l'entreprise se saisissent dans Paramètres ; les factures sont numérotées sans trou et ne peuvent pas être modifiées ni supprimées, seulement annulées avec un motif.

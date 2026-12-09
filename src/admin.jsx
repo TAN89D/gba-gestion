@@ -12,6 +12,9 @@ import { leaveDemo } from './demo.jsx';
 import { disablePush } from './push.js';
 import './admin.css';
 
+// Après une actualisation, on rouvre le même onglet.
+const savedTab = (key) => { try { return sessionStorage.getItem(key) || 'home'; } catch { return 'home'; } };
+const keepTab = (key, tab) => { try { sessionStorage.setItem(key, tab); } catch { /* navigation privée */ } };
 const TABS = [
   ['home', 'Vue d’ensemble'],
   ['queue', 'À valider'],
@@ -374,7 +377,8 @@ export function AdminApp() {
   const [entries, setEntries] = useState([]);
   const [requests, setRequests] = useState([]);
   const [presences, setPresences] = useState([]);
-  const [tab, setTab] = useState('home');
+  const [tab, setTab] = useState(() => { const t = savedTab('gba-onglet-admin'); return TABS.some(([k]) => k === t) ? t : 'home'; });
+  useEffect(() => keepTab('gba-onglet-admin', tab), [tab]);
   const [error, setError] = useState('');
   const load = async () => {
     setError('');
