@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import qrcode from 'qrcode-generator';
-import { HardHat, ListChecks, Notebook, Receipt, Package, SignOut, Backspace, GoogleLogo, UserPlus, QrCode, House, Users, CheckCircle, Warning, Camera, Plus, Money, ArrowLeft, Wallet, MapPin, HandWaving } from '@phosphor-icons/react';
+import { HardHat, ListChecks, Notebook, Receipt, Package, SignOut, Backspace, GoogleLogo, UserPlus, QrCode, House, Users, CheckCircle, Warning, Camera, Plus, Money, ArrowLeft, Wallet, MapPin, HandWaving, FilePdf } from '@phosphor-icons/react';
 import { ROLES } from './permissions.js';
 import { money, fmtDate } from './domain.js';
 import { readSync, writeSync, counts, transferAll } from './sync.js';
@@ -11,6 +11,8 @@ import { RequestForm, RequestList, CashTab } from './requests.jsx';
 import { BRAND, DEMO, SAAS, logoOf } from './brand.js';
 import { InstallCard } from './install.jsx';
 import { leaveDemo } from './demo.jsx';
+import { receiptPdf, statementPdf } from './payslip.js';
+import { sharePdf } from './pdf.js';
 import './team.css';
 
 const DEVICE_KEY = 'gba-device';
@@ -253,7 +255,9 @@ const TABS = {
 };
 // Avec une caisse confiée, l'onglet « Caisse » remplace l'onglet le moins utilisé.
 const tabsFor = (user, data) => {
-  const base = TABS[user.role] || TABS.ouvrier;
+  let base = TABS[user.role] || TABS.ouvrier;
+  // Le chef qui est aussi payé par tâche a son onglet « Ma paie ».
+  if (user.role === 'chef' && data?.myTasks?.length) base = [...base, ['pay', 'Ma paie', Money]];
   if (!data?.cashboxes?.length) return base;
   const drop = user.role === 'chef' ? 'journal' : 'expenses';
   return base.flatMap((t) => (t[0] === drop ? [['cash', 'Caisse', Wallet]] : [t]));
@@ -275,10 +279,29 @@ function PayLine({ agreed, paid, left }) {
   const pct = agreed > 0 ? Math.min(100, Math.round((paid / agreed) * 100)) : 0;
   return <div className="member-pay"><div className="member-bar"><i style={{ width: pct + '%' }} /></div><div className="member-pay-row"><span>Payé <b>{money(paid)}</b></span><span>Reste <b>{money(left)}</b></span></div><small>Convenu : {money(agreed)}</small></div>;
 }
-function PayTab({ data }) {
+// Ses reçus et son relevé en PDF, fabriqués sur son téléphone à partir de ses propres données.
+function pdfData(data, user) {
+  const me = user.employeeId || 'moi';
+  return {
+    settings: data.settings || {}, projects: data.projects || [], accounts: [],
+    employees: [{ id: me, name: user.name, role: ROLES[user.role] || '' }],
+    tasks: data.tasks.map((t) => ({ ...t, employeeId: me })),
+    teamPayments: data.teamPayments.map((p) => ({ ...p, employeeId: me })),
+  };
+}
+async function myPdf(data, user, paymentId) {
+  try {
+    const s = pdfData(data, user);
+    const r = paymentId ? receiptPdf(s, [paymentId]) : statementPdf(s, s.employees[0].id);
+    await sharePdf(r.bytes, r.filename);
+  } catch (e) { alert(e.message); }
+}
+function PayTab({ data, user }) {
   if (!data.tasks.length) return <Empty text="Aucune tâche ne vous est attribuée." />;
   const sites = [...new Set(data.tasks.map((t) => t.projectId))];
   return <>
+    <button type="button" className="primary wide member-statement" onClick={() => myPdf(data, user)}><FilePdf size={22} />Mon relevé complet (PDF)</button>
+    <p className="subtle">Touchez un paiement pour avoir son reçu PDF.</p>
     <div className="member-tiles">
       <div className="member-tile"><Money size={28} /><b>{money(sumOf(data.tasks, (t) => paidOn(data, t.id)))}</b><small>Déjà payé</small></div>
       <div className="member-tile"><Money size={28} /><b>{money(sumOf(data.tasks, (t) => leftOn(data, t)))}</b><small>Reste à payer</small></div>
@@ -288,7 +311,7 @@ function PayTab({ data }) {
       return <section key={site}>
         <h2>{nameOf(data.projects, site) || 'Chantier'}</h2>
         <PayLine agreed={sumOf(tasks, (t) => Number(t.agreedAmount || 0))} paid={sumOf(tasks, (t) => paidOn(data, t.id))} left={sumOf(tasks, (t) => leftOn(data, t))} />
-        {tasks.map((t) => <div className="member-card member-budget" key={t.id}><div><b>{t.description}</b><PayLine agreed={Number(t.agreedAmount || 0)} paid={paidOn(data, t.id)} left={leftOn(data, t)} />{data.teamPayments.filter((p) => p.taskId === t.id).map((p) => <small key={p.id} className="member-pay-item">{fmtDate(p.date)} · {money(p.amount)}{p.method ? ' · ' + p.method : ''}</small>)}</div></div>)}
+        {tasks.map((t) => <div className="member-card member-budget" key={t.id}><div><b>{t.description}</b><PayLine agreed={Number(t.agreedAmount || 0)} paid={paidOn(data, t.id)} left={leftOn(data, t)} />{data.teamPayments.filter((p) => p.taskId === t.id).map((p) => <button type="button" key={p.id} className="member-pay-item member-pay-pdf" onClick={() => myPdf(data, user, p.id)}>{fmtDate(p.date)} · {money(p.amount)}{p.method ? ' · ' + p.method : ''}<span><FilePdf size={16} />Reçu</span></button>)}</div></div>)}
       </section>;
     })}
   </>;
@@ -411,7 +434,7 @@ function TabContent({ tab, user, data, go, openSite, doAction, onReload }) {
   const list = (rows, empty, render) => (rows.length ? rows.map(render) : <Empty text={empty} />);
   if (tab === 'home') return <HomeTab user={user} data={data} go={go} openSite={openSite} doAction={doAction} onReload={onReload} />;
   if (tab === 'cash') return <CashTab data={data} doAction={doAction} />;
-  if (tab === 'pay') return <PayTab data={data} />;
+  if (tab === 'pay') return <PayTab user={user} data={user.role === 'chef' ? { ...data, tasks: data.myTasks || [], teamPayments: data.myPayments || [] } : data} />;
   if (tab === 'tasks' && user.role === 'chef') return list(data.tasks, 'Aucune tâche sur vos chantiers.', (t) => <Card key={t.id} Icon={ListChecks} title={t.description} sub={[nameOf(data.employees, t.employeeId), nameOf(data.projects, t.projectId)].filter(Boolean).join(' · ')} tag={t.status} />);
   if (tab === 'crew') return list(data.employees, 'Aucun ouvrier sur vos chantiers.', (e) => <Card key={e.id} Icon={Users} title={e.name} sub={[e.role, e.phone].filter(Boolean).join(' · ')} tag={data.tasks.filter((t) => t.employeeId === e.id && t.status !== 'Terminé').length + ' tâche(s) en cours'} />);
   if (tab === 'tasks') return list(data.tasks, 'Aucune tâche ne vous est attribuée.', (t) => <Card key={t.id} Icon={ListChecks} title={t.description} sub={[nameOf(data.projects, t.projectId), 'Reste à payer : ' + money(leftOn(data, t))].filter(Boolean).join(' · ')} tag={t.status} />);

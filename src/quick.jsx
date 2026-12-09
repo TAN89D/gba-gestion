@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy, Phone, Plus, Wallet, CaretRight } from '@phosphor-icons/react';
-import { uid, money, today, active, find, balance, due } from './domain.js';
+import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy, Phone, Plus, Wallet, CaretRight, FilePdf, ShareNetwork } from '@phosphor-icons/react';
+import { uid, money, today, active, find, balance, due, sum } from './domain.js';
 import { owedToWorker, workerPaymentActions, owedToSupplier, workerFile } from './quickLogic.js';
 import { parseVoice, describe } from './voice.js';
 import { api, inviteUrl, qrImage } from './team.jsx';
 import { DEMO } from './brand.js';
+import { receiptPdf, statementPdf } from './payslip.js';
+import { sharePdf } from './pdf.js';
 
 // Les trois gestes les plus fréquents du patron, en un seul écran chacun,
 // et la commande vocale qui les ouvre déjà remplis.
@@ -30,6 +32,7 @@ const METHODS = ['Espèces', 'Orange Money', 'Wave', 'Moov Money'];
 export function PayWorker({ s, data, act, done }) {
   const [d, setD] = useState({ employeeId: '', amount: '', projectId: '', accountId: mainBox(s)?.id || '', method: 'Espèces', note: '', ...data });
   const [err, setErr] = useState('');
+  const [paidIds, setPaidIds] = useState(null);
   const set = (k, v) => setD((p) => ({ ...p, [k]: v }));
   const worker = find(s, 'employees', d.employeeId);
   const owed = worker ? owedToWorker(s, worker.id) : null;
@@ -37,8 +40,9 @@ export function PayWorker({ s, data, act, done }) {
   try { plan = d.employeeId && n(d.amount) > 0 && d.accountId ? workerPaymentActions(s, d) : []; } catch { plan = []; }
   const save = (e) => {
     e.preventDefault();
-    try { const actions = workerPaymentActions(s, d); for (const a of actions) if (!act(a)) return; done(); } catch (x) { setErr(x.message); }
+    try { const actions = workerPaymentActions(s, d); for (const a of actions) if (!act(a)) return; setPaidIds(actions.filter((a) => a.type === 'teamPayment').map((a) => a.data.id)); } catch (x) { setErr(x.message); }
   };
+  if (paidIds) return <PaidScreen s={s} ids={paidIds} worker={worker} done={done} />;
   if (!s.employees.length) return <p className="info">Ajoutez d’abord un équipier (bouton « Ajouter » puis « Un équipier »).</p>;
   return <form onSubmit={save} className="q-form">
     <label>Qui payez-vous ?<select value={d.employeeId} onChange={(e) => set('employeeId', e.target.value)}><option value="">Choisir l’ouvrier…</option>{s.employees.filter((x) => !x.void).map((x) => { const o = owedToWorker(s, x.id); return <option key={x.id} value={x.id}>{x.name}{o.now ? ' — on lui doit ' + money(o.now) : ''}</option>; })}</select></label>
@@ -242,7 +246,7 @@ export function WorkerFile({ s, x, nav, open }) {
       <div className="wf-tile"><small>Total convenu</small><b>{money(t.agreed)}</b><span>{f.tasks.length} tâche{f.tasks.length > 1 ? 's' : ''}, {t.todo} à finir</span></div>
     </div>
 
-    <div className="q-big"><button className="primary" onClick={() => open('payWorker', { employeeId: x.id, amount: t.owedNow ? String(t.owedNow) : '' })}><Wallet size={22} />Payer {x.name.split(' ')[0]}</button><button className="secondary" onClick={() => open('tasks', { employeeId: x.id })}><Plus size={22} />Nouvelle tâche</button></div>
+    <div className="q-big"><button className="primary" onClick={() => open('payWorker', { employeeId: x.id, amount: t.owedNow ? String(t.owedNow) : '' })}><Wallet size={22} />Payer {x.name.split(' ')[0]}</button><button className="secondary" onClick={() => open('tasks', { employeeId: x.id })}><Plus size={22} />Nouvelle tâche</button><button className="secondary" onClick={() => sendStatement(s, x).catch(() => {})}><FilePdf size={22} />Envoyer son relevé PDF</button></div>
 
     <section><h3>Ses chantiers ({f.sites.length})</h3>
       {!f.sites.length && <p className="subtle">Aucun chantier pour l’instant. Touchez « Nouvelle tâche » pour l’affecter.</p>}
@@ -265,12 +269,39 @@ export function WorkerFile({ s, x, nav, open }) {
 
     <section><h3>Paiements reçus ({f.payments.length})</h3>
       {!f.payments.length && <p className="subtle">Aucun paiement pour l’instant.</p>}
-      {f.payments.map((y) => <button key={y.id} className="wf-row" onClick={() => nav('teamPayments', y.id)}>
-        <span><b>{day(y.date)}</b><small>{y.task} · {y.project}</small><small>{y.method}</small></span><b className="paid">{money(y.amount)}</b>
+      {f.payments.length > 0 && <p className="subtle">Touchez un paiement pour envoyer son reçu PDF.</p>}
+      {f.payments.map((y) => <button key={y.id} className="wf-row" onClick={() => sendReceipt(s, [y.id], x).catch(() => {})}>
+        <span><b>{day(y.date)}</b><small>{y.task} · {y.project}</small><small>{y.method}</small></span><span className="wf-right"><b className="paid">{money(y.amount)}</b><small className="wf-pdf"><FilePdf size={16} />Reçu</small></span>
       </button>)}
       {f.payments.length > 0 && <p className="wf-total">Total reçu : <b>{money(t.paid)}</b></p>}
     </section>
 
     <div className="chips"><button onClick={() => open('employees', x)}>Modifier sa fiche</button></div>
+  </div>;
+}
+
+// Envoi d'un reçu ou d'un relevé : la feuille de partage du téléphone (WhatsApp, e-mail…), sinon téléchargement.
+export async function sendReceipt(s, ids, worker) {
+  const r = receiptPdf(s, ids);
+  const first = (worker?.name || r.name || '').split(' ')[0];
+  return sharePdf(r.bytes, r.filename, `Bonjour ${first}, voici ton reçu de paiement de ${money(r.total)}.`);
+}
+export async function sendStatement(s, worker) {
+  const r = statementPdf(s, worker.id, (id) => balance(s, id));
+  return sharePdf(r.bytes, r.filename, `Bonjour ${worker.name.split(' ')[0]}, voici ton relevé : ce que tu as reçu et ce qui reste à payer.`);
+}
+function PaidScreen({ s, ids, worker, done }) {
+  const [msg, setMsg] = useState('');
+  const total = sum(active(s.teamPayments).filter((p) => ids.includes(p.id)));
+  const first = (worker?.name || '').split(' ')[0];
+  const send = async () => { try { const r = await sendReceipt(s, ids, worker); setMsg(r === 'shared' ? 'Reçu envoyé.' : r === 'downloaded' ? 'Reçu téléchargé : envoyez-le depuis vos fichiers.' : ''); } catch (x) { setMsg(x.message); } };
+  const phone = String(worker?.phone || '').replace(/\D/g, '');
+  return <div className="q-form q-done">
+    <p className="q-ok"><CheckCircle size={40} weight="fill" /><b>{money(total)} payés à {worker?.name}</b></p>
+    <p>Le reçu PDF est prêt. Envoyez-le à {first} (WhatsApp, e-mail…). S’il a l’application, il voit déjà ce paiement.</p>
+    <button className="primary wide big" onClick={send}><FilePdf size={22} />Envoyer le reçu PDF à {first}</button>
+    {phone && <a className="secondary wide" href={'https://wa.me/' + phone + '?text=' + encodeURIComponent(`Bonjour ${first}, tu as reçu ${money(total)}. Ton reçu PDF suit.`)} target="_blank" rel="noreferrer"><WhatsappLogo size={20} />Lui écrire sur WhatsApp</a>}
+    {msg && <p className="subtle">{msg}</p>}
+    <button className="text wide" onClick={done}>Terminé</button>
   </div>;
 }

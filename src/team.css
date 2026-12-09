@@ -212,3 +212,7 @@
 .wf-st.done{background:#e6f7ee;color:#15803d}.wf-st.run{background:#e8f0fe;color:#1d4ed8}.wf-st.todo{background:#f1f5f9;color:#475569}
 .wf .owe{color:#b91c1c}.wf .paid{color:#15803d}
 .wf-total{text-align:right;margin:0}
+.wf-pdf{display:flex;gap:4px;align-items:center;color:#b91c1c;font-weight:600}
+.member-pay-pdf{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:40px;padding:6px 10px;margin-top:6px;font-weight:500;text-align:left}
+.member-pay-pdf span{display:flex;gap:4px;align-items:center;color:#b91c1c;font-weight:700}
+.member-statement{margin-bottom:6px}

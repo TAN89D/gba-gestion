@@ -453,6 +453,35 @@ export function keepAttachments(data, existingPayload, keepIds) {
   if (size > STORE_LIMIT) throw new AttachmentSpaceError('Plus assez de place en ligne pour garder toutes vos pièces jointes. Rien n’a été supprimé ni remplacé : supprimez d’anciennes photos ou PDF dans l’application, puis réessayez.');
   return { ...data, attachments: wanted };
 }
+// Paiements apparus depuis la dernière version : chacun prévient l'ouvrier (ou le chef) concerné.
+export function newPayments(before, after) {
+  if (!before) return []; // premier envoi des données : on ne réveille pas toute l'équipe pour l'historique.
+  const old = new Set((before.teamPayments || []).map((p) => p.id));
+  return (after?.teamPayments || []).filter((p) => !p.void && !old.has(p.id) && p.employeeId);
+}
+const francs = (v) => Math.round(Number(v) || 0).toLocaleString('fr-FR').replace(/[  ]/g, ' ') + ' F';
+export async function announcePayments(env, companyId, before, after, origin) {
+  const fresh = newPayments(before, after);
+  if (!fresh.length) return 0;
+  try {
+    const people = [...new Set(fresh.map((p) => p.employeeId))];
+    const { results } = await env.DB.prepare(`SELECT id, employee_id FROM users WHERE company_id=? AND active=1 AND employee_id IN (${people.map(() => '?').join(',')})`).bind(companyId, ...people).all();
+    if (!results.length) return 0;
+    const now = new Date().toISOString();
+    const targets = [];
+    for (const p of fresh) {
+      const task = (after.tasks || []).find((t) => t.id === p.taskId);
+      const site = (after.projects || []).find((x) => x.id === p.projectId)?.name || '';
+      for (const u of results.filter((r) => r.employee_id === p.employeeId)) {
+        await env.DB.prepare('INSERT OR IGNORE INTO pay_notices (id,company_id,user_id,payment_id,amount,title,text,created_at) VALUES (?,?,?,?,?,?,?,?)')
+          .bind(crypto.randomUUID(), companyId, u.id, p.id, Math.round(Number(p.amount) || 0), 'Paiement reçu : ' + francs(p.amount), [task?.description, site, p.method].filter(Boolean).join(' · '), now).run();
+        targets.push(u.id);
+      }
+    }
+    await pushTo(env, targets, origin);
+    return targets.length;
+  } catch { return 0; } // l'avis ne doit jamais empêcher l'enregistrement
+}
 async function importWorkspace(request, env) {
   const user = await requireManager(request, env);
   const { revision, data, attachmentsOmitted, attachmentIds, companyId } = await readJson(request);
@@ -461,7 +490,8 @@ async function importWorkspace(request, env) {
   if (companyId !== undefined ? companyId !== user.companyId : user.companyId !== MAIN) fail(409, 'Ces données appartiennent à une autre entreprise que le compte connecté. Rien n’a été remplacé.');
   if (data?.demo === true) fail(400, 'Les données de démonstration ne peuvent pas remplacer la base commune.');
   try { validate(data); } catch (e) { fail(400, e.message || 'Données invalides.'); }
-  const existing = attachmentsOmitted === true ? await readWorkspace(env, user.companyId) : null;
+  const before = await readWorkspace(env, user.companyId);
+  const existing = attachmentsOmitted === true ? before : null;
   const previous = existing && existing.revision === revision ? JSON.stringify(existing.data) : null;
   let merged = data;
   try { if (previous) merged = keepAttachments(data, previous, attachmentIds); } catch (e) { if (e instanceof AttachmentSpaceError) fail(413, e.message); throw e; }
@@ -470,6 +500,7 @@ async function importWorkspace(request, env) {
   const saved = await writeWorkspace(env, user.companyId, revision, payload, now);
   if (saved.meta.changes !== 1) fail(409, 'Une autre version existe sur le serveur.');
   await trackBilling(env, user.companyId, merged);
+  await announcePayments(env, user.companyId, before?.data, merged, new URL(request.url).origin);
   return reply({ revision: revision + 1, updatedAt: now });
 }
 async function action(request, env) {
@@ -488,7 +519,7 @@ async function action(request, env) {
     } catch (e) { fail(400, e.message || 'Action refusée.'); }
     const now = new Date().toISOString();
     const saved = await writeWorkspace(env, user.companyId, current.revision, JSON.stringify(next), now);
-    if (saved.meta.changes === 1) { await trackBilling(env, user.companyId, next); return reply({ revision: current.revision + 1, updatedAt: now }); }
+    if (saved.meta.changes === 1) { await trackBilling(env, user.companyId, next); await announcePayments(env, user.companyId, current.data, next, new URL(request.url).origin); return reply({ revision: current.revision + 1, updatedAt: now }); }
   }
   fail(409, 'Trop de modifications simultanées. Réessayez.');
 }
@@ -1089,6 +1120,11 @@ async function notifications(request, env, url) {
       items.push({ id: 'p-' + p.id, at: p.created_at, kind: 'presence', title: p.user_name + ' est arrivé à ' + p.time, text: site(p.project_id), projectId: p.project_id });
     }
   }
+  // Paiements reçus par ce compte (ouvrier, chef…).
+  try {
+    const { results } = await env.DB.prepare('SELECT id,payment_id,title,text,created_at FROM pay_notices WHERE user_id=? AND created_at>? ORDER BY created_at DESC LIMIT 30').bind(user.id, since).all();
+    for (const r of results) items.push({ id: 'pay-' + r.id, at: r.created_at, kind: 'payment', title: r.title, text: r.text, paymentId: r.payment_id });
+  } catch { /* table absente : rien à montrer */ }
   items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   // Le point du matin passe en tête jusqu'à ce qu'il soit lu : c'est lui que montre la notification de 7 h.
   const morning = morningItem(current?.data, user, new Date(), asked > floor ? asked : '');

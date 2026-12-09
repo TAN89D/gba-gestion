@@ -50,3 +50,10 @@ Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient
 - **Payer un fournisseur** : on choisit le fournisseur (ou on en crée un), l'application montre ce qui est livré et pas encore payé.
 - **Ajouter un équipier** : nom, téléphone, métier, chantier et prix convenu sur un seul écran ; ensuite, un bouton lui envoie l'accès à l'application par WhatsApp (ou QR code).
 - Avertissement quand une caisse va passer en négatif.
+
+## Reçus et relevés PDF, avis de paiement (version 3.8.0)
+
+- Après chaque « Payer un ouvrier », l'écran propose **« Envoyer le reçu PDF »** : sur téléphone, la fenêtre de partage s'ouvre (WhatsApp, e-mail…) ; sur ordinateur, le PDF se télécharge.
+- Fiche ouvrier : **« Envoyer son relevé PDF »** (chantiers, tâches, paiements reçus, reste à payer) ; toucher un paiement envoie son reçu.
+- Dans l'application de l'ouvrier : onglet Paiements avec **« Mon relevé complet (PDF) »** et un reçu PDF par paiement. Le chef de chantier payé par tâche a un onglet **« Ma paie »**.
+- **Avis de paiement** : dès qu'un paiement arrive sur le serveur, l'ouvrier concerné reçoit une notification sur son téléphone et le voit dans sa cloche. Migration à appliquer : `0011_avis_paiement.sql`.

@@ -89,6 +89,11 @@ export function viewFor(state, user) {
     view.journal = state.journal.filter(onSite).map((x) => pick(x, FIELDS.journal));
     // Le chef voit les montants de sa propre caisse uniquement, jamais ceux du chantier.
     view.cashboxes = ownCashboxes(state, user);
+    // Et sa propre paie (ses tâches rémunérées et ce qu'il a reçu), comme un ouvrier.
+    const mine = user.employeeId ? state.tasks.filter((x) => x.employeeId === user.employeeId) : [];
+    const mineIds = new Set(mine.map((x) => x.id));
+    view.myTasks = mine.map((x) => pick(x, FIELDS.tasksWorker));
+    view.myPayments = live(state.teamPayments).filter((x) => mineIds.has(x.taskId)).map((x) => pick(x, FIELDS.paymentsWorker));
   } else if (user.role === 'ouvrier') {
     // L'ouvrier voit toutes ses propres tâches et ce qui lui a été payé, sur tous ses chantiers.
     const own = user.employeeId ? state.tasks.filter((x) => x.employeeId === user.employeeId) : [];
