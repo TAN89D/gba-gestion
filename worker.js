@@ -1,5 +1,5 @@
 import {validate} from './src/domain.js';
-import {handleTeam,keepAttachments,AttachmentSpaceError} from './server/team.js';
+import {handleTeam,keepAttachments,AttachmentSpaceError,morningPush} from './server/team.js';
 import {handleDemo,resetDemo} from './server/demo.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export default {async fetch(request,env,ctx){const u=new URL(request.url);if(!u.pathname.startsWith('/api/'))return env.ASSETS.fetch(request);
@@ -25,4 +25,6 @@ export default {async fetch(request,env,ctx){const u=new URL(request.url);if(!u.
  }catch(e){if(e instanceof SyntaxError)return json({error:'JSON invalide.'},400);return json({error:e.message?.includes('SQL')?'Base cloud indisponible. Vérifiez la migration.':e.message||'Erreur de sauvegarde.'},400);}
 },
 // Chaque nuit, la démonstration repart de zéro (uniquement sur le site de démo).
-async scheduled(event,env,ctx){if(env.DEMO==='1'&&env.DB)ctx.waitUntil(resetDemo(env));}};
+async scheduled(event,env,ctx){if(env.DEMO==='1'&&env.DB)ctx.waitUntil(resetDemo(env));
+ // Chaque matin à 7 h (UTC) : le point du matin sur le téléphone de la direction.
+ if(env.DEMO!=='1'&&env.DB&&event.cron==='0 7 * * *')ctx.waitUntil(morningPush(env).catch(e=>console.error('matin',e?.message)));}};

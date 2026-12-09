@@ -36,3 +36,9 @@ npx wrangler secret put GOOGLE_CLIENT_SECRET -c wrangler.sobara.jsonc
 ```
 
 Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient à une seule entreprise.
+
+## Accueil du dirigeant et point du matin (version 3.6.0)
+
+- **Ma situation aujourd'hui**, en haut de l'accueil : Gagné (reçu − dépensé), En caisse, On me doit (dont en retard), Je dois (ouvriers pour les tâches terminées, fournisseurs pour ce qui est livré), À dépenser (tâches et commandes en cours), Travaux (avancement et tâches en retard). Touchez un chiffre pour voir le détail : qui vous doit, à qui vous devez.
+- **Tous mes chantiers** : avancement, encaissé, à encaisser, dépensé, budget utilisé, et les alertes (budget dépassé, retard, paiement client en retard). Les chantiers à problème apparaissent en premier.
+- **Point du matin** : chaque jour à 7 h (UTC, soit 7 h à Bamako, Dakar, Abidjan), le téléphone de la direction reçoit une notification avec la situation. Il faut avoir activé les notifications dans l'application. Les entreprises en attente ou bloquées ne la reçoivent pas.

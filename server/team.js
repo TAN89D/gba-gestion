@@ -2,6 +2,7 @@ import { apply, validate, blankCompany, docTotal, docHT, retained as retainedOf 
 import { ROLES, viewFor, canWrite, canManageTeam } from '../src/permissions.js';
 import { heldBy } from '../src/cashbox.js';
 import { pushTo, vapidKeys, validEndpoint } from './push.js';
+import { overview, morningText } from '../src/overview.js';
 
 const SESSION_COOKIE = 'gba_session';
 // Entreprise d'origine du site (ses données restent dans la table workspace, ligne 1).
@@ -1004,6 +1005,25 @@ async function pushUnsubscribe(request, env) {
   return reply({ ok: true });
 }
 
+// ---- Point du matin : chaque jour à 7 h (UTC), la direction reçoit la situation de son entreprise ----
+export const MORNING_HOUR = 7;
+// L'élément « Point du matin » de la cloche, pour la direction, à partir de 7 h.
+export function morningItem(data, user, now = new Date(), since = '') {
+  if (user.role !== 'direction' || !data) return null;
+  const day = now.toISOString().slice(0, 10);
+  const at = day + 'T0' + MORNING_HOUR + ':00:00.000Z';
+  if (now.toISOString() < at || (since && since >= at)) return null;
+  return { id: 'matin-' + day, at, kind: 'morning', title: 'Point du matin', text: morningText(overview(data, day)) };
+}
+// Réveille le téléphone de chaque direction (entreprises en essai, payées ou en délai de grâce).
+export async function morningPush(env) {
+  const { results } = await env.DB.prepare(`SELECT DISTINCT u.id, c.id AS c_id, c.active AS c_active, c.approved_at, c.paid_until, c.trial_over_at, c.billed_total
+    FROM users u JOIN push_subscriptions p ON p.user_id=u.id LEFT JOIN companies c ON c.id=u.company_id
+    WHERE u.active=1 AND u.role='direction'`).all();
+  const ids = results.filter((r) => ['trial', 'paid', 'grace'].includes(accessOf(r.c_id ? { id: r.c_id, active: r.c_active, approved_at: r.approved_at, paid_until: r.paid_until, trial_over_at: r.trial_over_at, billed_total: r.billed_total } : null).state)).map((r) => r.id);
+  return pushTo(env, ids, env.SITE_URL || 'https://sobara.generalbtpafrique.workers.dev');
+}
+
 // ---- Notifications : ce qui est nouveau pour cette personne depuis sa dernière visite ----
 // Rien n'est stocké en plus : tout est calculé à partir des saisies, demandes, messages et pointages.
 const KIND_TEXT = { expense: 'Dépense à valider', teamPayment: 'Paiement d’ouvrier à valider', incident: 'Problème signalé', photo: 'Photo du chantier' };
@@ -1070,6 +1090,9 @@ async function notifications(request, env, url) {
     }
   }
   items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  // Le point du matin passe en tête jusqu'à ce qu'il soit lu : c'est lui que montre la notification de 7 h.
+  const morning = morningItem(current?.data, user, new Date(), asked > floor ? asked : '');
+  if (morning) items.unshift(morning);
   return reply({ now: new Date().toISOString(), items: items.slice(0, 80) });
 }
 
