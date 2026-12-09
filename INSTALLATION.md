@@ -57,3 +57,8 @@ Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient
 - Fiche ouvrier : **« Envoyer son relevé PDF »** (chantiers, tâches, paiements reçus, reste à payer) ; toucher un paiement envoie son reçu.
 - Dans l'application de l'ouvrier : onglet Paiements avec **« Mon relevé complet (PDF) »** et un reçu PDF par paiement. Le chef de chantier payé par tâche a un onglet **« Ma paie »**.
 - **Avis de paiement** : dès qu'un paiement arrive sur le serveur, l'ouvrier concerné reçoit une notification sur son téléphone et le voit dans sa cloche. Migration à appliquer : `0011_avis_paiement.sql`.
+
+## Export des paiements (version 3.9.0)
+
+- **Exporter les paiements** (menu Plus, page Équipe, fiche ouvrier, Rapports) : période (ce mois, mois dernier, trimestre, année, année dernière, tout, ou dates choisies), type (ouvriers, fournisseurs, autres dépenses, argent reçu des clients), personne et chantier. Fichier **Excel** (CSV pour Excel en français) ou **PDF** avec totaux des sorties, des entrées et solde.
+- **Conservation** : un paiement n'est jamais supprimé ; il ne peut qu'être annulé avec un motif et reste dans l'historique (export possible avec « Inclure les paiements annulés »). Les données sont gardées sur le serveur sans limite de durée, et la sauvegarde reste possible dans Paramètres.

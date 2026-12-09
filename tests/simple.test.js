@@ -95,3 +95,30 @@ test('fiche ouvrier : chantiers, tâches, paiements reçus et reste à payer au 
   assert.equal(workerFile(after, 'e-seydou').totals.owedNow, 0);
   assert.equal(workerFile(after, 'e-seydou').payments.length, seydou.payments.length + 1);
 });
+
+test('export des paiements : période, type, personne, totaux et fichier Excel', async () => {
+  const { paymentRows, totalsOf, paymentsCsv, paymentsPdf, period } = await import('../src/exportPay.js');
+  const s = company();
+  const all = paymentRows(s);
+  const t = totalsOf(all);
+  assert.equal(t.in - t.out, 17905000, 'le solde de tous les paiements est l’argent en caisse');
+  const moussa = paymentRows(s, { kind: 'workers', personId: 'e-moussa' });
+  assert.ok(moussa.length >= 1 && moussa.every((r) => r.type === 'Paie ouvrier' && r.person === 'Moussa Diarra'));
+  const first = all[0].date;
+  assert.ok(paymentRows(s, { from: first, to: first }).every((r) => r.date === first));
+  assert.ok(paymentRows(s, { kind: 'suppliers' }).every((r) => r.type === 'Fournisseur'));
+  assert.ok(paymentRows(s, { kind: 'clients' }).every((r) => r.sign > 0));
+  assert.deepEqual(period('lastMonth', new Date('2026-12-09T10:00:00')), { from: '2026-11-01', to: '2026-11-30', label: 'Mois dernier' });
+  assert.deepEqual([period('year', new Date('2026-12-09T10:00:00')).from, period('year', new Date('2026-12-09T10:00:00')).to], ['2026-01-01', '2026-12-31']);
+  // Un paiement annulé reste dans les données ; il n'est exporté qu'à la demande, et jamais compté.
+  const voided = apply(s, { type: 'void', table: 'teamPayments', id: 'tp-1', reason: 'Erreur de saisie' });
+  assert.ok(!paymentRows(voided, { kind: 'workers' }).some((r) => r.id === 'tp-1'));
+  const withVoid = paymentRows(voided, { kind: 'workers', withVoid: true });
+  assert.ok(withVoid.find((r) => r.id === 'tp-1').void);
+  assert.equal(totalsOf(withVoid).out, totalsOf(paymentRows(voided, { kind: 'workers' })).out);
+  const csv = paymentsCsv(moussa);
+  assert.ok(csv.startsWith('﻿Date;Type;Personne'));
+  assert.match(csv, /Moussa Diarra;Villa R\+1 à Kati;/);
+  assert.match(csv, /TOTAL/);
+  assert.equal(String.fromCharCode(...paymentsPdf(s, all).slice(0, 8)), '%PDF-1.4');
+});

@@ -1,16 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy, Phone, Plus, Wallet, CaretRight, FilePdf, ShareNetwork } from '@phosphor-icons/react';
+import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy, Phone, Plus, Wallet, CaretRight, FilePdf, ShareNetwork, FileXls, DownloadSimple } from '@phosphor-icons/react';
 import { uid, money, today, active, find, balance, due, sum } from './domain.js';
 import { owedToWorker, workerPaymentActions, owedToSupplier, workerFile } from './quickLogic.js';
 import { parseVoice, describe } from './voice.js';
 import { api, inviteUrl, qrImage } from './team.jsx';
 import { DEMO } from './brand.js';
 import { receiptPdf, statementPdf } from './payslip.js';
-import { sharePdf } from './pdf.js';
+import { sharePdf, shareFile } from './pdf.js';
+import { KINDS, period, paymentRows, totalsOf, paymentsCsv, paymentsPdf, exportName, periodText } from './exportPay.js';
 
 // Les trois gestes les plus fréquents du patron, en un seul écran chacun,
 // et la commande vocale qui les ouvre déjà remplis.
-export const QUICK_TITLES = { payWorker: 'Payer un ouvrier', paySupplier: 'Payer un fournisseur', teammate: 'Ajouter un équipier', voice: 'Dites ce que vous voulez faire' };
+export const QUICK_TITLES = { exportPay: 'Exporter les paiements', payWorker: 'Payer un ouvrier', paySupplier: 'Payer un fournisseur', teammate: 'Ajouter un équipier', voice: 'Dites ce que vous voulez faire' };
 
 const n = (x) => Number(x) || 0;
 const mainBox = (s) => s.accounts.find((a) => !a.holderId && !a.projectId) || s.accounts[0];
@@ -225,6 +226,7 @@ export function Quick({ kind, s, data, act, done, open, close }) {
   if (kind === 'payWorker') return <PayWorker s={s} data={data} act={act} done={done} />;
   if (kind === 'paySupplier') return <PaySupplier s={s} data={data} act={act} done={done} />;
   if (kind === 'teammate') return <Teammate s={s} data={data} act={act} done={done} />;
+  if (kind === 'exportPay') return <ExportPay s={s} data={data} />;
   return <Voice s={s} open={open} close={close} />;
 }
 
@@ -246,7 +248,7 @@ export function WorkerFile({ s, x, nav, open }) {
       <div className="wf-tile"><small>Total convenu</small><b>{money(t.agreed)}</b><span>{f.tasks.length} tâche{f.tasks.length > 1 ? 's' : ''}, {t.todo} à finir</span></div>
     </div>
 
-    <div className="q-big"><button className="primary" onClick={() => open('payWorker', { employeeId: x.id, amount: t.owedNow ? String(t.owedNow) : '' })}><Wallet size={22} />Payer {x.name.split(' ')[0]}</button><button className="secondary" onClick={() => open('tasks', { employeeId: x.id })}><Plus size={22} />Nouvelle tâche</button><button className="secondary" onClick={() => sendStatement(s, x).catch(() => {})}><FilePdf size={22} />Envoyer son relevé PDF</button></div>
+    <div className="q-big"><button className="primary" onClick={() => open('payWorker', { employeeId: x.id, amount: t.owedNow ? String(t.owedNow) : '' })}><Wallet size={22} />Payer {x.name.split(' ')[0]}</button><button className="secondary" onClick={() => open('tasks', { employeeId: x.id })}><Plus size={22} />Nouvelle tâche</button><button className="secondary" onClick={() => sendStatement(s, x).catch(() => {})}><FilePdf size={22} />Envoyer son relevé PDF</button><button className="secondary" onClick={() => open('exportPay', { kind: 'workers', personId: x.id })}><FileXls size={22} />Exporter ses paiements</button></div>
 
     <section><h3>Ses chantiers ({f.sites.length})</h3>
       {!f.sites.length && <p className="subtle">Aucun chantier pour l’instant. Touchez « Nouvelle tâche » pour l’affecter.</p>}
@@ -303,5 +305,42 @@ function PaidScreen({ s, ids, worker, done }) {
     {phone && <a className="secondary wide" href={'https://wa.me/' + phone + '?text=' + encodeURIComponent(`Bonjour ${first}, tu as reçu ${money(total)}. Ton reçu PDF suit.`)} target="_blank" rel="noreferrer"><WhatsappLogo size={20} />Lui écrire sur WhatsApp</a>}
     {msg && <p className="subtle">{msg}</p>}
     <button className="text wide" onClick={done}>Terminé</button>
+  </div>;
+}
+
+// Export des paiements : on choisit la période, le type, la personne ; Excel ou PDF.
+const PERIODS = [['month', 'Ce mois'], ['lastMonth', 'Mois dernier'], ['quarter', 'Ce trimestre'], ['year', 'Cette année'], ['lastYear', 'Année dernière'], ['all', 'Tout'], ['custom', 'Choisir les dates']];
+const PEOPLE = { workers: ['employees', 'Quel ouvrier ?', 'Tous les ouvriers'], suppliers: ['suppliers', 'Quel fournisseur ?', 'Tous les fournisseurs'], clients: ['clients', 'Quel client ?', 'Tous les clients'] };
+export function ExportPay({ s, data }) {
+  const [d, setD] = useState({ preset: 'month', from: period('month').from, to: period('month').to, kind: 'all', personId: '', projectId: '', ...data });
+  const [msg, setMsg] = useState('');
+  const set = (k, v) => setD((p) => ({ ...p, [k]: v, ...(k === 'kind' ? { personId: '' } : {}) }));
+  const pick = (key) => { const p = period(key); setD((x) => ({ ...x, preset: key, ...(key === 'custom' ? {} : { from: p.from, to: p.to }) })); };
+  const rows = paymentRows(s, d);
+  const t = totalsOf(rows);
+  const people = PEOPLE[d.kind];
+  const who = people ? (s[people[0]] || []).find((x) => x.id === d.personId)?.name || '' : '';
+  const opts = { from: d.from, to: d.to, kind: d.kind, who };
+  const go = async (type) => {
+    setMsg('');
+    try {
+      const r = type === 'pdf'
+        ? await shareFile(paymentsPdf(s, rows, opts), exportName('pdf', opts), 'application/pdf')
+        : await shareFile(new TextEncoder().encode(paymentsCsv(rows)), exportName('csv', opts), 'text/csv');
+      setMsg(r === 'downloaded' ? 'Fichier téléchargé.' : r === 'shared' ? 'Fichier envoyé.' : '');
+    } catch (x) { setMsg(x.message); }
+  };
+  return <div className="q-form">
+    <b className="q-label">Période</b>
+    <div className="q-choice">{PERIODS.map(([k, l]) => <button type="button" key={k} className={d.preset === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}</div>
+    {d.preset === 'custom' && <div className="q-dates"><label>Du<input type="date" value={d.from} onChange={(e) => set('from', e.target.value)} /></label><label>Au<input type="date" value={d.to} onChange={(e) => set('to', e.target.value)} /></label></div>}
+    <label>Quels paiements ?<select value={d.kind} onChange={(e) => set('kind', e.target.value)}>{Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+    {people && <label>{people[1]}<select value={d.personId} onChange={(e) => set('personId', e.target.value)}><option value="">{people[2]}</option>{(s[people[0]] || []).filter((x) => !x.void).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+    <label>Chantier<select value={d.projectId} onChange={(e) => set('projectId', e.target.value)}><option value="">Tous les chantiers</option>{s.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    <div className="q-facts"><span><b>{t.count}</b> paiement{t.count > 1 ? 's' : ''} {periodText(d.from, d.to)}</span><span>Sorties : <b className="owe">{money(t.out)}</b></span>{t.in > 0 && <span>Entrées : <b className="paid">{money(t.in)}</b></span>}</div>
+    <div className="q-big"><button className="primary" disabled={!rows.length} onClick={() => go('xls')}><FileXls size={22} />Excel</button><button className="secondary" disabled={!rows.length} onClick={() => go('pdf')}><FilePdf size={22} />PDF</button></div>
+    {msg && <p className="subtle">{msg}</p>}
+    <label className="q-check"><input type="checkbox" checked={!!d.withVoid} onChange={(e) => set('withVoid', e.target.checked)} />Inclure les paiements annulés (barrés, non comptés)</label>
+    <p className="subtle">Rien n’est jamais effacé : un paiement ne peut qu’être annulé, avec un motif, et il reste dans l’historique. Vous pouvez exporter n’importe quelle période, depuis le premier jour.</p>
   </div>;
 }

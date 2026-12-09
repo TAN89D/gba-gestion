@@ -81,8 +81,9 @@ export function pdfDoc() {
 }
 
 // Envoie le PDF : sur téléphone, la feuille de partage (WhatsApp, e-mail…) ; sinon, téléchargement.
-export async function sharePdf(bytes, filename, text = '') {
-  const file = new File([bytes], filename, { type: 'application/pdf' });
+export function sharePdf(bytes, filename, text = '') { return shareFile(bytes, filename, 'application/pdf', text); }
+export async function shareFile(bytes, filename, type, text = '') {
+  const file = new File([bytes], filename, { type });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], title: filename, text }); return 'shared'; }
     catch (e) { if (e?.name === 'AbortError') return 'cancelled'; }
