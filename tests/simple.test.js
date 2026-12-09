@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { apply, active, sum } from '../src/domain.js';
 import { demoCompany } from '../src/demoData.js';
 import { parseVoice, parseAmount, describe } from '../src/voice.js';
-import { owedToWorker, workerPaymentActions, owedToSupplier } from '../src/quickLogic.js';
+import { owedToWorker, workerPaymentActions, owedToSupplier, workerFile } from '../src/quickLogic.js';
 
 // Les gestes simples du patron : payer un ouvrier, payer un fournisseur, parler à l'application.
 const company = () => demoCompany(new Date('2026-11-06T09:00:00Z'));
@@ -72,4 +72,26 @@ test('payer un fournisseur : ce qui est livré et pas encore payé', () => {
   const before = owedToSupplier(s, sup.id);
   const after = apply(s, { type: 'save', table: 'expenses', data: { amount: 1000, description: 'Paiement', scope: 'Entreprise', accountId: 'main', supplierId: sup.id } });
   assert.equal(owedToSupplier(after, sup.id), Math.max(0, before - 1000));
+});
+
+test('fiche ouvrier : chantiers, tâches, paiements reçus et reste à payer au même endroit', () => {
+  const s = company();
+  const m = workerFile(s, 'e-moussa');
+  assert.equal(m.totals.agreed, 1200000);
+  assert.equal(m.totals.paid, 600000);
+  assert.equal(m.totals.later, 600000, 'tâche en cours : le reste se paie à la fin');
+  assert.equal(m.totals.owedNow, 0);
+  assert.deepEqual(m.sites.map((x) => [x.name, x.paid, x.left]), [['Villa R+1 à Kati', 600000, 600000]]);
+  assert.equal(m.payments[0].amount, 600000);
+  assert.equal(m.payments[0].project, 'Villa R+1 à Kati');
+  const seydou = workerFile(s, 'e-seydou');
+  assert.equal(seydou.totals.owedNow, 300000);
+  // Le chef de chantier qui tient une caisse voit ce chantier, même sans tâche.
+  const adama = workerFile(s, 'e-adama', () => 1180000);
+  assert.deepEqual(adama.sites.map((x) => [x.name, x.manages]), [['Villa R+1 à Kati', true]]);
+  assert.equal(adama.boxes[0].balance, 1180000);
+  // Après un paiement, la fiche suit.
+  const after = run(s, workerPaymentActions(s, { employeeId: 'e-seydou', amount: 300000, accountId: 'main', method: 'Espèces' }));
+  assert.equal(workerFile(after, 'e-seydou').totals.owedNow, 0);
+  assert.equal(workerFile(after, 'e-seydou').payments.length, seydou.payments.length + 1);
 });

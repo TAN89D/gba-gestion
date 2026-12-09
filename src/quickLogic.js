@@ -50,3 +50,29 @@ export function owedToSupplier(s, supplierId) {
   return Math.max(0, delivered - paidOut);
 }
 
+
+// Tout sur un membre de l'équipe : ses chantiers, ses tâches, ce qu'il a reçu, ce qu'on lui doit, les caisses qu'il tient.
+export function workerFile(s, employeeId, balanceOf = () => 0) {
+  const projectName = (id) => (s.projects.find((p) => p.id === id) || {}).name || 'Chantier supprimé';
+  const pays = active(s.teamPayments).filter((x) => x.employeeId === employeeId);
+  const tasks = s.tasks.filter((t) => t.employeeId === employeeId).map((t) => {
+    const paid = sum(pays.filter((x) => x.taskId === t.id));
+    const agreed = n(t.agreedAmount);
+    return { id: t.id, description: t.description || 'Tâche', projectId: t.projectId, project: projectName(t.projectId), status: t.status || 'À faire', agreed, paid, left: Math.max(0, agreed - paid), startDate: t.startDate || '', expectedEndDate: t.expectedEndDate || '' };
+  }).sort((a, b) => (a.status === 'Terminé') - (b.status === 'Terminé') || String(b.startDate).localeCompare(String(a.startDate)));
+  const boxes = s.accounts.filter((a) => a.holderId === employeeId && !a.void).map((a) => ({ id: a.id, name: a.name, projectId: a.projectId || '', balance: balanceOf(a.id) }));
+  const ids = [...new Set([...tasks.map((t) => t.projectId), ...boxes.map((b) => b.projectId).filter(Boolean)])];
+  const sites = ids.map((id) => {
+    const mine = tasks.filter((t) => t.projectId === id);
+    const p = s.projects.find((x) => x.id === id) || {};
+    return { id, name: projectName(id), status: p.status || '', manages: boxes.some((b) => b.projectId === id), tasks: mine.length, tasksDone: mine.filter((t) => t.status === 'Terminé').length, agreed: sum(mine.map((t) => ({ amount: t.agreed }))), paid: sum(mine.map((t) => ({ amount: t.paid }))), left: sum(mine.map((t) => ({ amount: t.left }))) };
+  }).sort((a, b) => (a.status === 'Terminé') - (b.status === 'Terminé') || a.name.localeCompare(b.name, 'fr'));
+  const payments = pays.map((x) => ({ id: x.id, date: x.date || '', amount: n(x.amount), method: x.method || '', task: (tasks.find((t) => t.id === x.taskId) || {}).description || '', project: projectName(x.projectId) }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const owedNow = sum(tasks.filter((t) => t.status === 'Terminé').map((t) => ({ amount: t.left })));
+  const later = sum(tasks.filter((t) => t.status !== 'Terminé').map((t) => ({ amount: t.left })));
+  return {
+    totals: { agreed: sum(tasks.map((t) => ({ amount: t.agreed }))), paid: sum(payments), owedNow, later, left: owedNow + later, todo: tasks.filter((t) => t.status !== 'Terminé').length },
+    sites, tasks, payments, boxes,
+  };
+}

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy } from '@phosphor-icons/react';
+import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy, Phone, Plus, Wallet, CaretRight } from '@phosphor-icons/react';
 import { uid, money, today, active, find, balance, due } from './domain.js';
-import { owedToWorker, workerPaymentActions, owedToSupplier } from './quickLogic.js';
+import { owedToWorker, workerPaymentActions, owedToSupplier, workerFile } from './quickLogic.js';
 import { parseVoice, describe } from './voice.js';
 import { api, inviteUrl, qrImage } from './team.jsx';
 import { DEMO } from './brand.js';
@@ -222,4 +222,55 @@ export function Quick({ kind, s, data, act, done, open, close }) {
   if (kind === 'paySupplier') return <PaySupplier s={s} data={data} act={act} done={done} />;
   if (kind === 'teammate') return <Teammate s={s} data={data} act={act} done={done} />;
   return <Voice s={s} open={open} close={close} />;
+}
+
+// Fiche complète d'un membre de l'équipe : tout ce qui le concerne sur un seul écran.
+const day = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
+export function WorkerFile({ s, x, nav, open }) {
+  const f = workerFile(s, x.id, (id) => balance(s, id));
+  const t = f.totals;
+  const tel = String(x.phone || '').replace(/[^\d+]/g, '');
+  const statusClass = (st) => st === 'Terminé' ? 'done' : st === 'En cours' ? 'run' : 'todo';
+  return <div className="wf">
+    <div className="wf-head"><div><h2>{x.name}</h2><p className="subtle">{[x.role, x.specialty].filter(Boolean).join(' · ') || 'Équipe'}</p></div>
+      {tel && <div className="wf-contact"><a className="icon-link" href={'tel:' + tel} aria-label="Appeler"><Phone size={22} /></a><a className="icon-link" href={'https://wa.me/' + tel.replace('+', '')} target="_blank" rel="noreferrer" aria-label="WhatsApp"><WhatsappLogo size={22} /></a></div>}</div>
+
+    <div className="wf-tiles">
+      <div className="wf-tile paid"><small>Déjà payé</small><b>{money(t.paid)}</b><span>{f.payments.length} paiement{f.payments.length > 1 ? 's' : ''}</span></div>
+      <div className={'wf-tile ' + (t.owedNow ? 'owe' : '')}><small>À payer maintenant</small><b>{money(t.owedNow)}</b><span>travaux terminés</span></div>
+      <div className="wf-tile"><small>À payer plus tard</small><b>{money(t.later)}</b><span>travaux en cours</span></div>
+      <div className="wf-tile"><small>Total convenu</small><b>{money(t.agreed)}</b><span>{f.tasks.length} tâche{f.tasks.length > 1 ? 's' : ''}, {t.todo} à finir</span></div>
+    </div>
+
+    <div className="q-big"><button className="primary" onClick={() => open('payWorker', { employeeId: x.id, amount: t.owedNow ? String(t.owedNow) : '' })}><Wallet size={22} />Payer {x.name.split(' ')[0]}</button><button className="secondary" onClick={() => open('tasks', { employeeId: x.id })}><Plus size={22} />Nouvelle tâche</button></div>
+
+    <section><h3>Ses chantiers ({f.sites.length})</h3>
+      {!f.sites.length && <p className="subtle">Aucun chantier pour l’instant. Touchez « Nouvelle tâche » pour l’affecter.</p>}
+      {f.sites.map((p) => <button key={p.id} className="wf-site" onClick={() => nav('projects', p.id)}>
+        <span className="wf-site-head"><b>{p.name}</b>{p.manages && <em className="tag">Chef · tient la caisse</em>}{p.status === 'Terminé' && <em className="tag">Terminé</em>}</span>
+        <span className="wf-nums"><span>Convenu<b>{money(p.agreed)}</b></span><span>Payé<b>{money(p.paid)}</b></span><span>Reste<b className={p.left ? 'owe' : ''}>{money(p.left)}</b></span></span>
+        <small>{p.tasks ? p.tasksDone + ' tâche(s) finie(s) sur ' + p.tasks : 'Gère le chantier'}</small><CaretRight size={18} />
+      </button>)}
+    </section>
+
+    {f.boxes.length > 0 && <section><h3>Caisses qu’il tient</h3>{f.boxes.map((b) => <button key={b.id} className="wf-row" onClick={() => nav('accounts', b.id)}><span><b>{b.name}</b><small>Argent qu’il a en main</small></span><b>{money(b.balance)}</b></button>)}</section>}
+
+    <section><h3>Ses tâches ({f.tasks.length})</h3>
+      {!f.tasks.length && <p className="subtle">Aucune tâche.</p>}
+      {f.tasks.map((k) => <button key={k.id} className="wf-row" onClick={() => nav('tasks', k.id)}>
+        <span><b>{k.description}</b><small>{k.project}{k.expectedEndDate ? ' · fin prévue ' + day(k.expectedEndDate) : ''}</small><small>Convenu {money(k.agreed)} · payé {money(k.paid)}</small></span>
+        <span className="wf-right"><em className={'wf-st ' + statusClass(k.status)}>{k.status}</em>{k.left > 0 && <b className={k.status === 'Terminé' ? 'owe' : ''}>reste {money(k.left)}</b>}</span>
+      </button>)}
+    </section>
+
+    <section><h3>Paiements reçus ({f.payments.length})</h3>
+      {!f.payments.length && <p className="subtle">Aucun paiement pour l’instant.</p>}
+      {f.payments.map((y) => <button key={y.id} className="wf-row" onClick={() => nav('teamPayments', y.id)}>
+        <span><b>{day(y.date)}</b><small>{y.task} · {y.project}</small><small>{y.method}</small></span><b className="paid">{money(y.amount)}</b>
+      </button>)}
+      {f.payments.length > 0 && <p className="wf-total">Total reçu : <b>{money(t.paid)}</b></p>}
+    </section>
+
+    <div className="chips"><button onClick={() => open('employees', x)}>Modifier sa fiche</button></div>
+  </div>;
 }

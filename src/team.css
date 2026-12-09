@@ -181,3 +181,34 @@
 .q-big button{min-height:60px;font-size:17px}
 .fab-mic{position:fixed;right:16px;bottom:164px;width:60px;height:60px;min-height:60px;border-radius:50%;padding:0;background:#fff;border:2px solid #f97316;color:#f97316;box-shadow:0 6px 18px rgba(15,23,42,.18);z-index:30}
 @media(min-width:1180px){.fab-mic{right:calc(50% - 560px)}}
+/* Fiche ouvrier */
+.wf{display:grid;gap:16px}
+.wf h2{margin:0}
+.wf-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.wf-head p{margin:2px 0 0}
+.wf-contact{display:flex;gap:8px}
+.icon-link{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;border:1px solid var(--line);color:var(--blue);background:#fff}
+.wf-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wf-tile{display:grid;gap:2px;padding:12px;border-radius:14px;background:#f4f7fb;border:1px solid #e3eaf3}
+.wf-tile small{color:#475569;font-weight:600}
+.wf-tile b{font-size:20px}
+.wf-tile span{font-size:13px;color:#64748b}
+.wf-tile.paid{background:#ecfdf3;border-color:#bfe9cf}.wf-tile.paid b{color:#15803d}
+.wf-tile.owe{background:#fff1f0;border-color:#f6c5bf}.wf-tile.owe b{color:#b91c1c}
+.wf section{display:grid;gap:8px}
+.wf section h3{margin:4px 0 0}
+.wf-site,.wf-row{display:grid;justify-content:stretch;text-align:left;font-weight:400;gap:4px;padding:12px 14px;border-radius:14px;position:relative}
+.wf-site svg{position:absolute;right:12px;top:14px;color:#94a3b8}
+.wf-site-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-right:22px}
+.wf-site-head .tag{font-style:normal;font-size:12px}
+.wf-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.wf-nums span{display:grid;font-size:12px;color:#64748b}
+.wf-nums b{font-size:15px;color:#0f172a}
+.wf-row{grid-template-columns:1fr auto;align-items:center}
+.wf-row>span:first-child{display:grid;gap:2px}
+.wf-row small{color:#64748b}
+.wf-right{display:grid;justify-items:end;gap:4px}
+.wf-st{font-style:normal;font-size:12px;font-weight:700;padding:3px 9px;border-radius:12px}
+.wf-st.done{background:#e6f7ee;color:#15803d}.wf-st.run{background:#e8f0fe;color:#1d4ed8}.wf-st.todo{background:#f1f5f9;color:#475569}
+.wf .owe{color:#b91c1c}.wf .paid{color:#15803d}
+.wf-total{text-align:right;margin:0}
