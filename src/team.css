@@ -152,3 +152,32 @@
 .sit-site-head b{font-size:16px}
 .sit-site:hover,.sit-site:focus{background:#f7faff}
 .sit-tile>button{justify-content:flex-start;font-weight:400}
+/* Écrans simples : payer, ajouter un équipier, parler */
+.q-form{display:grid;gap:14px}
+.q-form label{display:grid;gap:6px;font-weight:600}
+.q-label{font-weight:600;margin-bottom:-6px}
+.q-choice{display:flex;flex-wrap:wrap;gap:8px}
+.q-choice button{min-height:44px;padding:8px 14px;border-radius:22px;font-weight:600}
+.q-choice button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.q-money{position:relative}
+.q-money input{font-size:30px;font-weight:800;padding:12px 44px 12px 14px;min-height:64px}
+.q-money span{position:absolute;right:16px;bottom:18px;font-size:20px;font-weight:700;color:#64748b}
+.q-facts{display:grid;gap:6px;background:#f1f6fd;border-radius:12px;padding:12px 14px}
+.q-facts button{justify-self:start;background:#e6f7ee;border-color:#9ad8b4;color:#14532d}
+.q-plan{display:grid;gap:4px;background:#ecfdf3;border:1px solid #a7e3bf;border-radius:12px;padding:12px 14px;margin:0}
+.q-plan.warn{background:#fff7e6;border-color:#f5c26b}
+.button.big,.q-form .big{min-height:58px;font-size:18px}
+.q-form a.primary{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.q-done{text-align:center}
+.q-ok{display:grid;justify-items:center;gap:8px;color:#15803d;font-size:20px;margin:6px 0}
+.q-qr{width:220px;height:220px;margin:0 auto;image-rendering:pixelated}
+.q-voice .center{text-align:center;margin:0}
+.q-mic{width:120px;height:120px;border-radius:50%;margin:8px auto 0;background:#f97316;border-color:#f97316;color:#fff;box-shadow:0 8px 24px rgba(249,115,22,.35)}
+.q-mic.on{background:#dc2626;border-color:#dc2626;animation:q-pulse 1.2s infinite}
+@keyframes q-pulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,.5)}100%{box-shadow:0 0 0 22px rgba(220,38,38,0)}}
+.q-examples{display:grid;gap:6px;color:#475569;font-size:14px}
+.q-examples span{display:flex;gap:8px;align-items:center}
+.q-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:10px 0}
+.q-big button{min-height:60px;font-size:17px}
+.fab-mic{position:fixed;right:16px;bottom:164px;width:60px;height:60px;min-height:60px;border-radius:50%;padding:0;background:#fff;border:2px solid #f97316;color:#f97316;box-shadow:0 6px 18px rgba(15,23,42,.18);z-index:30}
+@media(min-width:1180px){.fab-mic{right:calc(50% - 560px)}}

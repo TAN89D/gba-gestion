@@ -42,3 +42,11 @@ Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient
 - **Ma situation aujourd'hui**, en haut de l'accueil : Gagné (reçu − dépensé), En caisse, On me doit (dont en retard), Je dois (ouvriers pour les tâches terminées, fournisseurs pour ce qui est livré), À dépenser (tâches et commandes en cours), Travaux (avancement et tâches en retard). Touchez un chiffre pour voir le détail : qui vous doit, à qui vous devez.
 - **Tous mes chantiers** : avancement, encaissé, à encaisser, dépensé, budget utilisé, et les alertes (budget dépassé, retard, paiement client en retard). Les chantiers à problème apparaissent en premier.
 - **Point du matin** : chaque jour à 7 h (UTC, soit 7 h à Bamako, Dakar, Abidjan), le téléphone de la direction reçoit une notification avec la situation. Il faut avoir activé les notifications dans l'application. Les entreprises en attente ou bloquées ne la reçoivent pas.
+
+## Simplicité totale (version 3.7.0)
+
+- **Bouton micro** (rond orange au-dessus de « Ajouter ») : on dit la phrase, l'application ouvre le bon formulaire déjà rempli ; on vérifie puis on touche « Enregistrer ». Exemples : « dépense 50 000 ciment chantier villa », « payer Moussa 20 000 », « payer la quincaillerie 300 000 », « nouvel ouvrier Ibrahima Sow », « Mme Coulibaly a payé 2 millions », « note la dalle est coulée chantier villa ». La dictée demande Internet et l'autorisation du micro (Chrome sur Android, Safari sur iPhone).
+- **Payer un ouvrier** : on choisit l'ouvrier, l'application dit ce qu'on lui doit, bouton « Tout payer ». Le paiement solde ses tâches dans l'ordre ; un surplus (avance, prime, journée) est enregistré comme tâche « Paiement direct ».
+- **Payer un fournisseur** : on choisit le fournisseur (ou on en crée un), l'application montre ce qui est livré et pas encore payé.
+- **Ajouter un équipier** : nom, téléphone, métier, chantier et prix convenu sur un seul écran ; ensuite, un bouton lui envoie l'accès à l'application par WhatsApp (ou QR code).
+- Avertissement quand une caisse va passer en négatif.

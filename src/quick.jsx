@@ -1,0 +1,225 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Microphone, Stop, CheckCircle, WhatsappLogo, UserPlus, HardHat, Truck, Receipt, Download, NotePencil, Copy } from '@phosphor-icons/react';
+import { uid, money, today, active, find, balance, due } from './domain.js';
+import { owedToWorker, workerPaymentActions, owedToSupplier } from './quickLogic.js';
+import { parseVoice, describe } from './voice.js';
+import { api, inviteUrl, qrImage } from './team.jsx';
+import { DEMO } from './brand.js';
+
+// Les trois gestes les plus fréquents du patron, en un seul écran chacun,
+// et la commande vocale qui les ouvre déjà remplis.
+export const QUICK_TITLES = { payWorker: 'Payer un ouvrier', paySupplier: 'Payer un fournisseur', teammate: 'Ajouter un équipier', voice: 'Dites ce que vous voulez faire' };
+
+const n = (x) => Number(x) || 0;
+const mainBox = (s) => s.accounts.find((a) => !a.holderId && !a.projectId) || s.accounts[0];
+function Choice({ value, options, onChange }) {
+  return <div className="q-choice">{options.map((o) => <button type="button" key={o} className={value === o ? 'on' : ''} onClick={() => onChange(o)}>{o}</button>)}</div>;
+}
+function Money({ label, value, onChange, autoFocus }) {
+  return <label className="q-money">{label}<input inputMode="numeric" autoFocus={autoFocus} placeholder="0" value={value ? Number(value).toLocaleString('fr-FR') : ''} onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} /><span>F</span></label>;
+}
+function Box({ s, value, onChange, amount }) {
+  const left = balance(s, value);
+  return <><label>Caisse d’où sort l’argent<select value={value} onChange={(e) => onChange(e.target.value)}>{s.accounts.filter((a) => !a.void && !a.closed).map((a) => <option key={a.id} value={a.id}>{a.name} — {money(balance(s, a.id))}</option>)}</select></label>{value && n(amount) > left && <p className="q-plan warn">Attention : cette caisse n’a que {money(left)}. Elle passera en négatif.</p>}</>;
+}
+function Site({ s, value, onChange, label = 'Chantier', optional }) {
+  return <label>{label}<select value={value} onChange={(e) => onChange(e.target.value)}>{optional && <option value="">{optional}</option>}{s.projects.filter((p) => !p.void && (p.status !== 'Terminé' || p.id === value)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>;
+}
+const METHODS = ['Espèces', 'Orange Money', 'Wave', 'Moov Money'];
+
+export function PayWorker({ s, data, act, done }) {
+  const [d, setD] = useState({ employeeId: '', amount: '', projectId: '', accountId: mainBox(s)?.id || '', method: 'Espèces', note: '', ...data });
+  const [err, setErr] = useState('');
+  const set = (k, v) => setD((p) => ({ ...p, [k]: v }));
+  const worker = find(s, 'employees', d.employeeId);
+  const owed = worker ? owedToWorker(s, worker.id) : null;
+  let plan = [];
+  try { plan = d.employeeId && n(d.amount) > 0 && d.accountId ? workerPaymentActions(s, d) : []; } catch { plan = []; }
+  const save = (e) => {
+    e.preventDefault();
+    try { const actions = workerPaymentActions(s, d); for (const a of actions) if (!act(a)) return; done(); } catch (x) { setErr(x.message); }
+  };
+  if (!s.employees.length) return <p className="info">Ajoutez d’abord un équipier (bouton « Ajouter » puis « Un équipier »).</p>;
+  return <form onSubmit={save} className="q-form">
+    <label>Qui payez-vous ?<select value={d.employeeId} onChange={(e) => set('employeeId', e.target.value)}><option value="">Choisir l’ouvrier…</option>{s.employees.filter((x) => !x.void).map((x) => { const o = owedToWorker(s, x.id); return <option key={x.id} value={x.id}>{x.name}{o.now ? ' — on lui doit ' + money(o.now) : ''}</option>; })}</select></label>
+    {owed && <div className="q-facts"><span>On lui doit maintenant <b>{money(owed.now)}</b></span>{owed.later > 0 && <span>Travaux en cours : <b>{money(owed.later)}</b> à payer à la fin</span>}{owed.now > 0 && <button type="button" onClick={() => set('amount', String(owed.now))}>Tout payer : {money(owed.now)}</button>}</div>}
+    <Money label="Combien ?" value={d.amount} onChange={(v) => set('amount', v)} />
+    <Site s={s} value={d.projectId} onChange={(v) => set('projectId', v)} optional="Tous ses chantiers" />
+    <Box s={s} value={d.accountId} amount={d.amount} onChange={(v) => set('accountId', v)} />
+    <Choice value={d.method} options={METHODS} onChange={(v) => set('method', v)} />
+    <label>Pour quoi ? (facultatif)<input value={d.note} placeholder="Avance, journée, prime…" onChange={(e) => set('note', e.target.value)} /></label>
+    {plan.length > 0 && <div className="q-plan"><b>Ce qui sera enregistré</b>{plan.filter((a) => a.type === 'teamPayment').map((a) => { const t = find(s, 'tasks', a.data.taskId) || plan.find((x) => x.data.id === a.data.taskId)?.data; return <span key={a.data.id}>{money(a.data.amount)} · {t?.description} · {find(s, 'projects', t?.projectId)?.name}</span>; })}</div>}
+    {err && <p className="error" role="alert">{err}</p>}
+    <button className="primary wide big" type="submit"><CheckCircle size={22} />Enregistrer le paiement</button>
+  </form>;
+}
+
+export function PaySupplier({ s, data, act, done }) {
+  const [d, setD] = useState({ supplierId: '', newName: '', amount: '', projectId: '', accountId: mainBox(s)?.id || '', method: 'Espèces', description: '', ...data });
+  const [err, setErr] = useState('');
+  const set = (k, v) => setD((p) => ({ ...p, [k]: v }));
+  const sup = find(s, 'suppliers', d.supplierId);
+  const owed = sup ? owedToSupplier(s, sup.id) : 0;
+  const save = (e) => {
+    e.preventDefault(); setErr('');
+    let supplierId = d.supplierId;
+    if (supplierId === 'new') {
+      if (!d.newName.trim()) return setErr('Écrivez le nom du fournisseur.');
+      supplierId = uid();
+      if (!act({ type: 'save', table: 'suppliers', data: { id: supplierId, name: d.newName.trim() } })) return;
+    }
+    if (!supplierId) return setErr('Choisissez le fournisseur.');
+    if (!(n(d.amount) > 0)) return setErr('Indiquez le montant payé.');
+    const name = supplierId === 'new' ? d.newName : (find(s, 'suppliers', supplierId)?.name || d.newName);
+    if (act({ type: 'save', table: 'expenses', data: { id: uid(), amount: Math.round(n(d.amount)), description: d.description.trim() || 'Paiement ' + name, scope: d.projectId ? 'Chantier' : 'Entreprise', projectId: d.projectId, accountId: d.accountId, category: 'Matériaux', method: d.method, supplierId, date: today() } })) done();
+  };
+  return <form onSubmit={save} className="q-form">
+    <label>Quel fournisseur ?<select value={d.supplierId} onChange={(e) => set('supplierId', e.target.value)}><option value="">Choisir…</option>{(s.suppliers || []).filter((x) => !x.void).map((x) => { const o = owedToSupplier(s, x.id); return <option key={x.id} value={x.id}>{x.name}{o ? ' — livré non payé ' + money(o) : ''}</option>; })}<option value="new">+ Nouveau fournisseur</option></select></label>
+    {d.supplierId === 'new' && <label>Nom du fournisseur<input autoFocus value={d.newName} onChange={(e) => set('newName', e.target.value)} /></label>}
+    {owed > 0 && <div className="q-facts"><span>Livré et pas encore payé : <b>{money(owed)}</b></span><button type="button" onClick={() => set('amount', String(owed))}>Tout payer : {money(owed)}</button></div>}
+    <Money label="Combien ?" value={d.amount} onChange={(v) => set('amount', v)} />
+    <label>Pour quoi ? (facultatif)<input value={d.description} placeholder="Ciment, fer, sable…" onChange={(e) => set('description', e.target.value)} /></label>
+    <Site s={s} value={d.projectId} onChange={(v) => set('projectId', v)} optional="Pas de chantier précis" />
+    <Box s={s} value={d.accountId} amount={d.amount} onChange={(v) => set('accountId', v)} />
+    <Choice value={d.method} options={METHODS} onChange={(v) => set('method', v)} />
+    {err && <p className="error" role="alert">{err}</p>}
+    <button className="primary wide big" type="submit"><CheckCircle size={22} />Enregistrer le paiement</button>
+  </form>;
+}
+
+const JOBS = ['Ouvrier', 'Maçon', 'Manœuvre', 'Chef de chantier', 'Ferrailleur', 'Électricien', 'Plombier', 'Peintre'];
+export function Teammate({ s, data, act, done }) {
+  const [d, setD] = useState({ name: '', phone: '', role: 'Ouvrier', projectId: '', work: '', agreedAmount: '', ...data });
+  const [err, setErr] = useState('');
+  const [saved, setSaved] = useState(null);
+  const set = (k, v) => setD((p) => ({ ...p, [k]: v }));
+  const save = (e) => {
+    e.preventDefault(); setErr('');
+    if (!d.name.trim()) return setErr('Écrivez son nom.');
+    if (n(d.agreedAmount) > 0 && !d.projectId) return setErr('Choisissez le chantier du travail convenu.');
+    const id = uid();
+    if (!act({ type: 'save', table: 'employees', data: { id, name: d.name.trim(), phone: d.phone.trim(), role: d.role, specialty: '' } })) return;
+    if (d.projectId && (n(d.agreedAmount) > 0 || d.work.trim())) act({ type: 'save', table: 'tasks', data: { id: uid(), employeeId: id, projectId: d.projectId, description: d.work.trim() || d.role + ' – ' + (find(s, 'projects', d.projectId)?.name || ''), agreedAmount: Math.round(n(d.agreedAmount)), status: 'En cours', startDate: today() } });
+    setSaved({ ...d, id });
+  };
+  if (saved) return <GiveApp person={saved} done={done} />;
+  return <form onSubmit={save} className="q-form">
+    <label>Son nom<input autoFocus required value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="Ex. Ibrahima Sow" /></label>
+    <label>Son téléphone<input type="tel" inputMode="tel" value={d.phone} onChange={(e) => set('phone', e.target.value)} placeholder="Ex. 76 00 00 00" /></label>
+    <b className="q-label">Son métier</b>
+    <Choice value={d.role} options={JOBS} onChange={(v) => set('role', v)} />
+    {s.projects.length > 0 && <Site s={s} value={d.projectId} onChange={(v) => set('projectId', v)} label="Sur quel chantier ? (facultatif)" optional="Pas encore" />}
+    {d.projectId && <><label>Travail convenu (facultatif)<input value={d.work} placeholder="Ex. Coffrage de la dalle" onChange={(e) => set('work', e.target.value)} /></label><Money label="Prix convenu pour ce travail (facultatif)" value={d.agreedAmount} onChange={(v) => set('agreedAmount', v)} /></>}
+    {err && <p className="error" role="alert">{err}</p>}
+    <button className="primary wide big" type="submit"><UserPlus size={22} />Ajouter à l’équipe</button>
+  </form>;
+}
+
+// Après l'ajout : proposer de lui donner l'application, par WhatsApp ou QR code.
+function GiveApp({ person, done }) {
+  const [state, setState] = useState('ask');
+  const [link, setLink] = useState('');
+  const [err, setErr] = useState('');
+  const first = person.name.split(' ')[0];
+  const give = async () => {
+    setState('busy'); setErr('');
+    try {
+      const role = person.role === 'Chef de chantier' ? 'chef' : 'ouvrier';
+      const made = await api('/api/users', { method: 'POST', body: { name: person.name, role, employeeId: person.id, projectIds: person.projectId ? [person.projectId] : [] } });
+      const inv = await api(`/api/users/${made.user.id}/invite`, { method: 'POST' });
+      setLink(inviteUrl(inv.token)); setState('link');
+    } catch (x) { setErr(x.status === 401 || x.status === 403 ? 'Il faut être connecté en ligne avec le compte de la direction. Ouvrez Paramètres › Équipe & accès.' : x.message); setState('ask'); }
+  };
+  const phone = String(person.phone || '').replace(/\D/g, '');
+  const text = `Bonjour ${first}, voici ton accès à l’application du chantier. Ouvre ce lien une seule fois sur ton téléphone : ${link}`;
+  return <div className="q-form q-done">
+    <p className="q-ok"><CheckCircle size={40} weight="fill" /><b>{person.name} est dans l’équipe.</b></p>
+    {state !== 'link' && <>
+      <p>Voulez-vous lui donner l’application sur son téléphone ? Il pourra noter ses dépenses et voir son chantier.</p>
+      {DEMO ? <p className="info">Dans la démonstration, l’envoi d’accès est désactivé. Dans la vraie application, vous recevez ici un lien à lui envoyer par WhatsApp.</p>
+        : <button className="primary wide big" disabled={state === 'busy'} onClick={give}><WhatsappLogo size={22} />{state === 'busy' ? 'Préparation…' : 'Oui, lui envoyer l’accès'}</button>}
+      {err && <p className="error" role="alert">{err}</p>}
+      <button className="secondary wide" onClick={done}>Non, plus tard</button>
+    </>}
+    {state === 'link' && <>
+      <a className="primary wide big" href={(phone ? 'https://wa.me/' + phone : 'https://wa.me/') + '?text=' + encodeURIComponent(text)} target="_blank" rel="noreferrer"><WhatsappLogo size={22} />Envoyer par WhatsApp</a>
+      <p className="subtle">Ou faites-lui scanner ce code (valable 7 jours, une seule fois) :</p>
+      <img className="q-qr" src={qrImage(link)} alt={'Code d’accès de ' + person.name} />
+      <button className="secondary wide" onClick={() => navigator.clipboard?.writeText(link)}><Copy size={18} />Copier le lien</button>
+      <button className="text wide" onClick={done}>Terminé</button>
+    </>}
+  </div>;
+}
+
+// Petite estimation de catégorie à partir des mots dits.
+function categoryOf(text) {
+  const t = String(text || '').toLowerCase();
+  if (/gasoil|essence|carburant/.test(t)) return 'Carburant';
+  if (/transport|taxi|camion|livraison/.test(t)) return 'Transport';
+  if (/repas|nourriture|manger|eau/.test(t)) return 'Nourriture / divers';
+  if (/location|louer/.test(t)) return 'Location matériel';
+  return 'Matériaux';
+}
+// Ouvre le bon formulaire, rempli avec ce qui a été compris.
+export function openFromVoice(r, s, open) {
+  const box = mainBox(s)?.id || '';
+  const amount = r.amount ? String(r.amount) : '';
+  switch (r.kind) {
+    case 'expense': return open('expenses', { amount, description: r.description, scope: r.projectId ? 'Chantier' : 'Entreprise', projectId: r.projectId, accountId: box, category: categoryOf(r.said) });
+    case 'payWorker': return open('payWorker', { employeeId: r.employeeId, amount, projectId: r.projectId });
+    case 'paySupplier': return open('paySupplier', { supplierId: r.supplierId, amount, projectId: r.projectId });
+    case 'teammate': return open('teammate', { name: r.name, role: r.role, projectId: r.projectId });
+    case 'project': return open('projects', { name: r.name, ...(r.clientId ? { clientId: r.clientId } : {}) });
+    case 'note': return open('journal', { projectId: r.projectId || s.projects.find((p) => p.status !== 'Terminé')?.id || '', note: r.note, kind: 'Avancement', date: today() });
+    case 'received': { const inv = active(s.invoices).find((i) => i.clientId === r.clientId && due(s, i) > 0); return inv ? open('payment', { invoiceId: inv.id, amount: amount || String(due(s, inv)), accountId: box }) : open('start'); }
+    default: return null;
+  }
+}
+
+const Recognition = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+export const canListen = !!Recognition;
+export function Voice({ s, open, close }) {
+  const [text, setText] = useState('');
+  const [listening, setListening] = useState(false);
+  const [err, setErr] = useState('');
+  const rec = useRef(null);
+  const listen = () => {
+    if (!Recognition) return;
+    setErr(''); setText('');
+    const r = new Recognition();
+    r.lang = 'fr-FR'; r.interimResults = true; r.maxAlternatives = 1; r.continuous = false;
+    r.onresult = (e) => setText(Array.from(e.results).map((x) => x[0].transcript).join(' '));
+    r.onerror = (e) => setErr(e.error === 'not-allowed' ? 'Autorisez le micro pour cette application, puis réessayez.' : e.error === 'no-speech' ? 'Je n’ai rien entendu. Touchez le micro et parlez.' : e.error === 'network' ? 'La reconnaissance de la voix demande Internet.' : 'Le micro n’a pas marché. Vous pouvez écrire la phrase.');
+    r.onend = () => setListening(false);
+    rec.current = r; setListening(true);
+    try { r.start(); } catch { setListening(false); }
+  };
+  useEffect(() => () => rec.current?.abort?.(), []);
+  useEffect(() => { if (Recognition) listen(); }, []);
+  const result = text.trim() ? parseVoice(text, s) : null;
+  return <div className="q-form q-voice">
+    {Recognition ? <button type="button" className={'q-mic' + (listening ? ' on' : '')} onClick={() => listening ? rec.current?.stop() : listen()} aria-label={listening ? 'Arrêter' : 'Parler'}>{listening ? <Stop size={44} weight="fill" /> : <Microphone size={44} weight="fill" />}</button>
+      : <p className="info">Ce téléphone ne permet pas la dictée ici. Écrivez la phrase, ou utilisez le micro du clavier.</p>}
+    <p className="subtle center">{listening ? 'Je vous écoute…' : 'Touchez le micro et parlez.'}</p>
+    <label>Ce que j’ai compris<textarea rows="2" value={text} onChange={(e) => { setErr(''); setText(e.target.value); }} placeholder="Ex. dépense 50 000 ciment chantier villa" /></label>
+    {err && <p className="error" role="alert">{err}</p>}
+    {result && <p className={'q-plan' + (result.kind === 'unknown' ? ' warn' : '')}>{describe(result, s)}</p>}
+    {result && result.kind !== 'unknown' && <button className="primary wide big" onClick={() => openFromVoice(result, s, open)}><CheckCircle size={22} />Continuer</button>}
+    <div className="q-examples"><b>Exemples</b>
+      <span><Receipt size={16} />« dépense 50 000 ciment chantier villa »</span>
+      <span><HardHat size={16} />« payer Moussa 20 000 »</span>
+      <span><Truck size={16} />« payer la quincaillerie 300 000 »</span>
+      <span><UserPlus size={16} />« nouvel ouvrier Ibrahima Sow »</span>
+      <span><Download size={16} />« Mme Coulibaly a payé 2 millions »</span>
+      <span><NotePencil size={16} />« note la dalle est coulée chantier villa »</span>
+    </div>
+    <button type="button" className="text wide" onClick={close}>Annuler</button>
+  </div>;
+}
+
+export function Quick({ kind, s, data, act, done, open, close }) {
+  if (kind === 'payWorker') return <PayWorker s={s} data={data} act={act} done={done} />;
+  if (kind === 'paySupplier') return <PaySupplier s={s} data={data} act={act} done={done} />;
+  if (kind === 'teammate') return <Teammate s={s} data={data} act={act} done={done} />;
+  return <Voice s={s} open={open} close={close} />;
+}
