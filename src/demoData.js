@@ -3,6 +3,8 @@
 import { empty, apply, validate } from './domain.js';
 
 export const DEMO_SHARE_TOKEN = 'demo-suivi-villa-kati-2026';
+// Un lien de suivi client prêt pour chaque chantier de la démo (le serveur de démo ne reçoit pas les liens créés sur le téléphone).
+export const DEMO_TOKENS = { 'p-villa': DEMO_SHARE_TOKEN, 'p-immeuble': 'demo-suivi-immeuble-aci-2026', 'p-boutique': 'demo-suivi-boutique-coulibaly-2026' };
 export const DEMO_USERS = [
   { id: 'demo-direction', name: 'Patron (démo)', role: 'direction', employeeId: null, projectIds: [] },
   { id: 'demo-gestionnaire', name: 'Fatou Keïta', role: 'gestionnaire', employeeId: 'e-fatou', projectIds: [] },
@@ -35,8 +37,8 @@ export function demoCompany(now = new Date()) {
   save('materials', { id: 'm-sable', description: 'Sable de rivière', category: 'Gros œuvre', unit: 'voyage', lastPrice: 60000, opening: 4, threshold: 2 });
 
   save('projects', { id: 'p-villa', name: 'Villa R+1 à Kati', clientId: 'c-diallo', address: 'Kati', contractAmount: 45000000, budget: 30000000, managerBudget: 3000000, startDate: day(-75), expectedEndDate: day(120), status: 'En cours', progress: 45, shareToken: DEMO_SHARE_TOKEN });
-  save('projects', { id: 'p-immeuble', name: 'Immeuble R+3, ACI 2000', clientId: 'c-immo', address: 'ACI 2000, Bamako', contractAmount: 120000000, budget: 85000000, managerBudget: 5000000, startDate: day(-40), expectedEndDate: day(300), status: 'En cours', progress: 20 });
-  save('projects', { id: 'p-boutique', name: 'Rénovation boutique Coulibaly', clientId: 'c-coulibaly', address: 'Hippodrome, Bamako', contractAmount: 6500000, budget: 4000000, startDate: day(-30), expectedEndDate: day(10), status: 'En cours', progress: 90 });
+  save('projects', { id: 'p-immeuble', shareToken: DEMO_TOKENS['p-immeuble'], name: 'Immeuble R+3, ACI 2000', clientId: 'c-immo', address: 'ACI 2000, Bamako', contractAmount: 120000000, budget: 85000000, managerBudget: 5000000, startDate: day(-40), expectedEndDate: day(300), status: 'En cours', progress: 20 });
+  save('projects', { id: 'p-boutique', shareToken: DEMO_TOKENS['p-boutique'], name: 'Rénovation boutique Coulibaly', clientId: 'c-coulibaly', address: 'Hippodrome, Bamako', contractAmount: 6500000, budget: 4000000, startDate: day(-30), expectedEndDate: day(10), status: 'En cours', progress: 90 });
 
   // Devis puis factures par étapes (situations de travaux).
   save('quotes', { id: 'q-villa', clientId: 'c-diallo', projectId: 'p-villa', date: day(-90), validUntil: day(-60), subject: 'Construction villa R+1', status: 'Accepté', tax: 0, discount: 0, lines: [{ description: 'Gros œuvre', quantity: 1, unit: 'forfait', unitPrice: 30000000 }, { description: 'Second œuvre et finitions', quantity: 1, unit: 'forfait', unitPrice: 15000000 }] });
