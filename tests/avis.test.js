@@ -92,3 +92,17 @@ test('le chef de chantier voit sa propre paie, jamais celle des autres', () => {
   assert.deepEqual(v.myPayments.map((p) => p.id), ['tp-chef']);
   assert.ok(!v.tasks.some((t) => 'agreedAmount' in t), 'toujours aucun montant sur les tâches des autres');
 });
+
+test('lien de suivi client : marche aussi avec un jeton long plein de « _ »', async () => {
+  const env = makeEnv();
+  const res = await raw(env, 'POST', '/api/companies', { company: 'Suivi BTP', name: 'Patron', pin: '2468' });
+  const boss = cookieOf(res); const { user } = await res.json();
+  const data = demoCompany(new Date('2026-11-06T09:00:00Z'));
+  const token = 'ab_cd_ef_gh_ij_kl_mn_op_qr_st_uv_w';
+  data.projects[1].shareToken = token;
+  assert.equal((await raw(env, 'PUT', '/api/workspace', { revision: 1, data, companyId: user.companyId }, boss)).status, 200);
+  const view = await raw(env, 'GET', '/api/suivi/' + token);
+  assert.equal(view.status, 200);
+  assert.equal((await view.json()).project.name, data.projects[1].name);
+  assert.equal((await raw(env, 'GET', '/api/suivi/ab_cd_ef_gh_ij_kl_mn_op_qr_st_uv_x')).status, 404);
+});

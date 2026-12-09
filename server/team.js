@@ -1163,10 +1163,11 @@ export function clientView(data, token) {
 }
 async function findShared(env, token) {
   if (typeof token !== 'string' || !/^[\w-]{20,64}$/.test(token)) return null;
-  const needle = '%"shareToken":"' + token.replace(/[\\%_]/g, (c) => '\\' + c) + '"%';
-  const main = await env.DB.prepare("SELECT payload FROM workspace WHERE id=1 AND payload LIKE ? ESCAPE '\\'").bind(needle).first();
+  // instr() et non LIKE : D1 refuse les motifs LIKE de plus de 50 octets (« pattern too complex »).
+  const needle = '"shareToken":"' + token + '"';
+  const main = await env.DB.prepare('SELECT payload FROM workspace WHERE id=1 AND instr(payload, ?) > 0').bind(needle).first();
   if (main) return JSON.parse(main.payload);
-  const other = await env.DB.prepare("SELECT w.payload FROM workspaces w JOIN companies c ON c.id=w.company_id WHERE c.active=1 AND w.payload LIKE ? ESCAPE '\\' LIMIT 1").bind(needle).first();
+  const other = await env.DB.prepare('SELECT w.payload FROM workspaces w JOIN companies c ON c.id=w.company_id WHERE c.active=1 AND instr(w.payload, ?) > 0 LIMIT 1').bind(needle).first();
   return other ? JSON.parse(other.payload) : null;
 }
 async function clientFollow(env, token) {
