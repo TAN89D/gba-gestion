@@ -67,3 +67,13 @@ Le dirigeant indique son adresse Gmail à l'inscription ; une adresse appartient
 
 - **Actualiser la page** garde l'écran ouvert (page et fiche de la direction, onglet et chantier de l'équipe, onglet de l'administration) au lieu de revenir à l'accueil.
 - **Factures conformes aux usages maliens** : NIF et RCCM du client (fiche client), total HT, montant de la TVA et total TTC détaillés. Rappel : NIF et RCCM de l'entreprise se saisissent dans Paramètres ; les factures sont numérotées sans trou et ne peuvent pas être modifiées ni supprimées, seulement annulées avec un motif.
+
+## Version 3.10.0 (analyse comme un utilisateur)
+
+- Accueil du patron : « Marge prévue » (contrat moins budget de chaque chantier en cours) remplace « Gagné », qui répétait « En caisse » ; « Avancement moyen » remplace « Travaux ».
+- Ouvrier : « À recevoir (travail fini) » et « Plus tard (travail pas fini) », comme le « Je dois » du patron ; ses boutons « Signaler » sont juste sous « Je suis arrivé ».
+- Nouveau chantier ou devis : aucun client choisi d'avance, et « + Nouveau client… » pour le créer sur place.
+- Factures : étiquette et filtre « En retard ». Équipe : rôle et « On lui doit » sous chaque nom, tri alphabétique.
+- Chef et gestionnaire : actions en haut de l'écran. En-tête réduit hors de l'accueil ; boutons flottants côte à côte.
+- Titres « Nouveau chantier », « Nouveau client »… ; dates au format 07/12/2026.
+- Inscription SoBara : champ Gmail caché sans connexion Google, essai et appel de validation expliqués, lien vers la démonstration. Démo : « Changer de rôle » aussi sur l'écran client.

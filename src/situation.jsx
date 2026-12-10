@@ -33,16 +33,16 @@ export function Situation({ s, nav }) {
   const o = useMemo(() => overview(s), [s]);
   const [open, setOpen] = useState('');
   const detail = {
-    earned: <Lines rows={[['Reçu des clients', o.earned.received], ['Dépensé (chantiers, entreprise, équipe)', -o.earned.spent], ['Marge prévue des chantiers en cours', o.earned.margin, 'Contrats moins coûts engagés']]} />,
+    earned: <><p className="subtle">Ce que chaque chantier en cours devrait rapporter une fois fini et payé : son contrat moins son budget de dépenses (ou ce qu’il a déjà coûté, si c’est plus).</p><Lines rows={o.earned.plannedSites.map((x) => [x.name, x.amount, x.noBudget ? 'Pas de budget saisi : seulement les coûts déjà engagés' : null].filter((v) => v !== null))} empty="Aucun chantier en cours avec un montant de contrat." /></>,
     owed: <><Lines rows={o.owedToMe.debtors.map((x) => [x.name, x.amount])} empty="Aucun client ne vous doit d’argent." />{o.owedToMe.lateCount > 0 && <button className="text" onClick={() => nav('alerts')}>{o.owedToMe.lateCount} facture(s) en retard <CaretRight size={14} /></button>}</>,
     owe: <Lines rows={[...o.iOwe.workerList.map((x) => [x.name, x.amount, 'Ouvrier · tâche terminée']), ...o.iOwe.supplierList.map((x) => [x.name, x.amount, 'Fournisseur · livré'])]} empty="Vous ne devez rien à personne pour le moment." />,
     spend: <Lines rows={[['Ouvriers : tâches en cours ou à faire', o.toSpend.workers], ['Fournisseurs : commandes pas encore livrées', o.toSpend.suppliers], ['Reste dans les budgets des chantiers', o.toSpend.budgetLeft, 'Pour information']]} />,
   };
   const tiles = [
-    ['earned', o.earned.profit >= 0 ? TrendUp : TrendDown, o.earned.profit >= 0 ? 'good' : 'bad', 'Gagné', o.earned.profit, `Reçu ${big(o.earned.received)} − dépensé ${big(o.earned.spent)}`],
+    ['earned', o.earned.planned >= 0 ? TrendUp : TrendDown, o.earned.planned >= 0 ? 'good' : 'bad', 'Marge prévue', o.earned.planned, 'Contrats moins budgets des chantiers en cours'],
     ['cash', Wallet, 'neutral', 'En caisse', o.cash, 'Toutes caisses confondues'],
     ['owed', HandCoins, o.owedToMe.late ? 'warn' : 'neutral', 'On me doit', o.owedToMe.total, o.owedToMe.late ? `dont ${big(o.owedToMe.late)} en retard` : 'Factures à encaisser'],
-    ['owe', Receipt, o.iOwe.total ? 'bad' : 'neutral', 'Je dois', o.iOwe.total, o.iOwe.total ? `Ouvriers ${big(o.iOwe.workers)} · fournisseurs ${big(o.iOwe.suppliers)}` : 'Rien à payer'],
+    ['owe', Receipt, o.iOwe.total ? 'bad' : 'neutral', 'Je dois', o.iOwe.total, o.iOwe.total ? `Travail fini et livraisons reçues, pas encore payés` : 'Rien à payer maintenant'],
     ['spend', Hammer, 'neutral', 'À dépenser', o.toSpend.total, 'Travaux et commandes en cours'],
   ];
   const shown = tiles.find((t) => t[0] === open);
@@ -52,14 +52,14 @@ export function Situation({ s, nav }) {
       {tiles.map(([id, Icon, tone, label, value, sub]) => <Tile key={id} id={id} open={open} setOpen={setOpen} Icon={Icon} tone={tone} label={label} value={value} sub={sub}>{detail[id] ? true : null}</Tile>)}
       <div className="sit-tile neutral">
         <button type="button" onClick={() => nav('tasks')}>
-          <span className="sit-label"><ListChecks size={20} weight="bold" />Travaux</span>
+          <span className="sit-label"><ListChecks size={20} weight="bold" />Avancement moyen</span>
           <strong>{o.progress} %</strong>
-          <small>{o.tasks.done} finie(s) · {o.tasks.running} en cours{o.tasks.late ? ` · ${o.tasks.late} en retard` : ''}</small>
+          <small>des chantiers · tâches : {o.tasks.done} finie(s), {o.tasks.running} en cours{o.tasks.late ? ` · ${o.tasks.late} en retard` : ''}</small>
         </button>
       </div>
     </div>
     {shown && detail[open] && <div className="sit-detail" role="region" aria-label={shown[3]}><b>{shown[3]} : {money(shown[4])}</b>{detail[open]}</div>}
-    <div className="section-head"><h2>Tous mes chantiers ({o.sites.length})</h2><button className="text" onClick={() => nav('projects')}>Liste complète <CaretRight /></button></div>
+    <div className="section-head"><h2>Mes chantiers ({o.sites.length})</h2><button className="text" onClick={() => nav('projects')}>Liste complète <CaretRight /></button></div>
     {!o.sites.length && <p className="subtle">Aucun chantier en cours.</p>}
     <div className="sit-sites">{o.sites.map((x) => <button key={x.id} type="button" className={'sit-site' + (x.flags.length ? ' alert' : '')} onClick={() => nav('projects', x.id)}>
       <span className="sit-site-head"><b>{x.name}</b><em>{x.progress} %</em></span>

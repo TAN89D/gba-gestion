@@ -1,7 +1,9 @@
 // Accueil du site SoBara : une entreprise crée son espace en une minute, ou un membre rejoint son équipe.
 import React, { useEffect, useState } from 'react';
 import { Buildings, QrCode, ArrowLeft, CheckCircle, GoogleLogo } from '@phosphor-icons/react';
-import { BRAND } from './brand.js';
+import { BRAND, SAAS } from './brand.js';
+// Démonstration de SoBara, à montrer avant l'inscription.
+const DEMO_URL = 'https://sobara-demo.generalbtpafrique.workers.dev';
 import { writeSync } from './sync.js';
 import { InstallCard } from './install.jsx';
 
@@ -55,10 +57,11 @@ export function Welcome() {
     {step === 'choice' && <>
       <ul className="welcome-points">{['Caisses des chefs de chantier et dépenses du jour', 'Devis, factures, situations de travaux', 'Pointage, photos et besoins de matériel de l’équipe', 'Un lien pour que vos clients suivent leur chantier'].map((t) => <li key={t}><CheckCircle size={22} weight="fill" />{t}</li>)}</ul>
       <div className="demo-roles">
-        <button type="button" onClick={() => setStep('signup')}><Buildings size={34} /><span><b>Créer l’espace de mon entreprise</b><small>Gratuit pour commencer. Vous ajouterez votre logo et votre équipe ensuite.</small></span></button>
+        <button type="button" onClick={() => setStep('signup')}><Buildings size={34} /><span><b>Créer l’espace de mon entreprise</b><small>{SAAS ? 'Essai gratuit jusqu’à 1 000 000 F de factures. Votre espace est ouvert après un appel de vérification.' : 'Gratuit pour commencer. Vous ajouterez votre logo et votre équipe ensuite.'}</small></span></button>
         <button type="button" onClick={() => setStep('join')}><QrCode size={34} /><span><b>Je fais partie d’une équipe</b><small>Chef de chantier, gestionnaire ou ouvrier : rejoignez votre entreprise.</small></span></button>
       </div>
       {google && <a className="secondary wide" href="/api/auth/google/start"><GoogleLogo size={22} /> J’ai déjà un compte : continuer avec Google</a>}
+      {SAAS && <a className="secondary wide" href={DEMO_URL}>Voir la démonstration (sans inscription)</a>}
       <button type="button" className="text" onClick={() => { setError(''); setStep('recover'); }}>J’ai perdu l’accès à mon espace (code de secours)</button>
       <InstallCard />
     </>}
@@ -91,9 +94,10 @@ export function Welcome() {
       <label>Nom de l’entreprise<input required maxLength="80" value={form.company} onChange={(e) => set('company', e.target.value)} placeholder="Ex. : Bâtiments du Sahel SARL" /></label>
       <label>Votre nom<input required maxLength="80" value={form.name} onChange={(e) => set('name', e.target.value)} /></label>
       <label>Téléphone<input required type="tel" maxLength="30" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="Pour vous joindre lors de l’autorisation" /></label>
-      <label>Adresse Gmail (facultatif)<input type="email" maxLength="200" autoComplete="email" value={form.email || ''} onChange={(e) => set('email', e.target.value)} placeholder="Pour vous connecter avec Google" /></label>
+      {google && <label>Adresse Gmail (facultatif)<input type="email" maxLength="200" autoComplete="email" value={form.email || ''} onChange={(e) => set('email', e.target.value)} placeholder="Pour vous connecter avec Google" /></label>}
       <label>Choisissez un code à 4 chiffres<input required inputMode="numeric" type="password" maxLength="4" value={form.pin} onChange={(e) => set('pin', e.target.value.replace(/\D/g, ''))} /></label>
       <label>Répétez le code<input required inputMode="numeric" type="password" maxLength="4" value={form.pin2} onChange={(e) => set('pin2', e.target.value.replace(/\D/g, ''))} /></label>
+      {SAAS && <p className="info">Après l’inscription, nous vous appelons au numéro indiqué pour ouvrir votre espace. L’essai est gratuit jusqu’à 1 000 000 F de factures émises.</p>}
       <p className="subtle">Ce code vous reconnecte si votre session expire. Notez-le. Vos données restent sur ce téléphone et sont copiées dans votre espace en ligne.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary wide" type="submit" disabled={busy}>{busy ? 'Création…' : 'Créer mon espace'}</button>

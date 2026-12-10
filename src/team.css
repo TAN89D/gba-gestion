@@ -218,3 +218,13 @@
 .member-statement{margin-bottom:6px}
 .q-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .q-check{display:flex!important;gap:10px;align-items:center;font-weight:500!important}.q-check input{width:22px;height:22px;min-height:0}
+.new-client{display:grid;gap:8px;margin-top:8px}
+/* En-tête réduit hors de l'accueil : plus de place pour le contenu. */
+header.compact .brand img{width:34px;height:34px}
+header.compact .brand b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:58vw;display:block}
+header.compact .brand small{display:none}
+@media(max-width:700px){.brand b{font-size:20px}}
+/* Boutons flottants côte à côte, et une marge en bas pour voir la fin des listes. */
+.fab-mic{bottom:96px;right:168px;width:56px;height:56px;min-height:56px}
+@media(min-width:1180px){.fab-mic{right:calc(50% - 560px + 152px)}}
+main{padding-bottom:170px}

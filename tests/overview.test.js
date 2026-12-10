@@ -42,7 +42,15 @@ function company() {
 
 test('situation : gagné, en caisse, on me doit, je dois, à dépenser', () => {
   const o = overview(company(), '2026-12-09');
-  assert.deepEqual(o.earned, { received: 3500000, spent: 1850000, profit: 1650000, margin: o.earned.margin });
+  assert.equal(o.earned.received, 3500000);
+  assert.equal(o.earned.spent, 1850000);
+  assert.equal(o.earned.profit, 1650000);
+  // Marge prévue : contrat moins budget (Villa : 10 M − 6 M), ou moins le coût quand il dépasse le budget (Boutique).
+  const villa = o.earned.plannedSites.find((x) => x.name === 'Villa');
+  const boutique = o.earned.plannedSites.find((x) => x.name === 'Boutique');
+  assert.equal(villa.amount, 4000000);
+  assert.ok(boutique.amount < 1000000, 'la boutique coûte plus que son budget : la marge prévue baisse');
+  assert.equal(o.earned.planned, villa.amount + boutique.amount, 'le chantier terminé ne compte pas');
   assert.equal(o.cash, 1650000);
   assert.equal(o.owedToMe.total, 2000000, '1 000 000 (Villa) + 1 000 000 (Boutique), la facture annulée ne compte pas');
   assert.equal(o.owedToMe.late, 1000000, 'la facture de la boutique devait être payée le 15 novembre');

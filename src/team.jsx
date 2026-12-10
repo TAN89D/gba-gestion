@@ -272,6 +272,9 @@ function Act({ Icon, label, onClick, tone }) {
 function Empty({ text }) { return <p className="info">{text}</p>; }
 const paidOn = (data, taskId) => data.teamPayments.filter((p) => p.taskId === taskId).reduce((n, p) => n + Number(p.amount || 0), 0);
 const leftOn = (data, t) => Math.max(0, Number(t.agreedAmount || 0) - paidOn(data, t.id));
+// Comme côté direction : on doit maintenant le travail terminé ; le reste viendra quand le travail sera fini.
+const owedNow = (data) => sumOf(data.tasks.filter((t) => t.status === 'Terminé'), (t) => leftOn(data, t));
+const owedLater = (data) => sumOf(data.tasks.filter((t) => t.status !== 'Terminé'), (t) => leftOn(data, t));
 const sumOf = (rows, f) => rows.reduce((n, x) => n + f(x), 0);
 // Ce qui consomme le budget confié : les dépenses du chantier et les paiements de l'équipe.
 const usedOn = (data, projectId) => sumOf(data.expenses.filter((x) => x.projectId === projectId), (x) => Number(x.amount || 0)) + sumOf(data.teamPayments.filter((x) => x.projectId === projectId), (x) => Number(x.amount || 0)) + reservedOn(data.entries, projectId, data);
@@ -304,7 +307,8 @@ function PayTab({ data, user }) {
     <p className="subtle">Touchez un paiement pour avoir son reçu PDF.</p>
     <div className="member-tiles">
       <div className="member-tile"><Money size={28} /><b>{money(sumOf(data.tasks, (t) => paidOn(data, t.id)))}</b><small>Déjà payé</small></div>
-      <div className="member-tile"><Money size={28} /><b>{money(sumOf(data.tasks, (t) => leftOn(data, t)))}</b><small>Reste à payer</small></div>
+      <div className="member-tile"><Money size={28} /><b>{money(owedNow(data))}</b><small>À recevoir (travail fini)</small></div>
+      <div className="member-tile"><Money size={28} /><b>{money(owedLater(data))}</b><small>Plus tard (travail pas fini)</small></div>
     </div>
     {sites.map((site) => {
       const tasks = data.tasks.filter((t) => t.projectId === site);
@@ -333,14 +337,14 @@ function HomeTab({ user, data, go, openSite, doAction, onReload }) {
   if (user.role === 'ouvrier') {
     return <>
       <Presence user={user} data={data} onReload={onReload} />
-      <div className="member-tiles">
-        <Tile Icon={Money} label="Déjà payé" value={money(sumOf(data.tasks, (t) => paidOn(data, t.id)))} onClick={() => go('pay')} />
-        <Tile Icon={Money} label="Reste à payer" value={money(sumOf(data.tasks, (t) => leftOn(data, t)))} onClick={() => go('pay')} />
-        <Tile Icon={ListChecks} label="Tâches à faire" value={active(data.tasks)} onClick={() => go('tasks')} />
-        <Tile Icon={HardHat} label="Mes chantiers" value={data.projects.length} onClick={() => go('projects')} />
-      </div>
       <h2>Signaler</h2>
       <div className="member-soons big"><Act Icon={CheckCircle} label="Travail fait" tone="green" onClick={() => doAction('done')} /><Act Icon={Camera} label="Photo du chantier" tone="blue" onClick={() => doAction('photo')} /><Act Icon={Warning} label="Problème" tone="red" onClick={() => doAction('incident')} /><Act Icon={Package} label="Besoin de matériel" tone="orange" onClick={() => doAction('need')} /></div>
+      <div className="member-tiles">
+        <Tile Icon={Money} label="Déjà payé" value={money(sumOf(data.tasks, (t) => paidOn(data, t.id)))} onClick={() => go('pay')} />
+        <Tile Icon={Money} label="À recevoir (travail fini)" value={money(owedNow(data))} onClick={() => go('pay')} />
+        <Tile Icon={Money} label="Plus tard (travail pas fini)" value={money(owedLater(data))} onClick={() => go('pay')} />
+        <Tile Icon={ListChecks} label="Tâches à faire" value={active(data.tasks)} onClick={() => go('tasks')} />
+      </div>
       {lists}
       <MyEntries entries={data.entries || []} />
     </>;
@@ -351,6 +355,8 @@ function HomeTab({ user, data, go, openSite, doAction, onReload }) {
     const given = sumOf(data.projects, (p) => Number(p.managerBudget || 0));
     const usedTotal = sumOf(data.projects, (p) => usedOn(data, p.id));
     return <>
+      <h2>Actions</h2>
+      <div className="member-soons"><Act Icon={Plus} label="Ajouter une dépense" onClick={() => doAction('expense')} /><Act Icon={Receipt} label="Scanner une facture" onClick={() => doAction('scan')} /><Act Icon={Money} label="Payer un ouvrier" onClick={() => doAction('teamPayment')} /><Act Icon={Warning} label="Signaler un incident" onClick={() => doAction('incident')} /><Act Icon={Camera} label="Photo du chantier" onClick={() => doAction('photo')} /><Act Icon={Package} label="Demande de matériel" onClick={() => doAction('need')} /></div>
       <div className="member-tiles">
         <Tile Icon={Money} label="Budget confié" value={money(given)} onClick={() => go('projects')} />
         <Tile Icon={Receipt} label="Utilisé" value={money(usedTotal)} onClick={() => go('expenses')} />
@@ -368,13 +374,13 @@ function HomeTab({ user, data, go, openSite, doAction, onReload }) {
         const pct = budget > 0 ? Math.round((used / budget) * 100) : 0;
         return <button type="button" className="member-link" key={p.id} onClick={() => openSite(p.id)}><div className="member-card member-budget"><div><b>{p.name}</b><small className={budget > 0 && used > budget ? 'member-over' : ''}>{budget > 0 ? money(used) + ' utilisés sur ' + money(budget) + (used > budget ? ' · dépassé de ' + money(used - budget) : '') : money(used) + ' utilisés · aucun budget confié'}</small><div className="member-bar"><i style={{ width: Math.min(pct, 100) + '%' }} className={pct > 100 ? 'over' : ''} /></div></div></div></button>;
       })}
-      <h2>Actions</h2>
-      <div className="member-soons"><Act Icon={Plus} label="Ajouter une dépense" onClick={() => doAction('expense')} /><Act Icon={Receipt} label="Scanner une facture" onClick={() => doAction('scan')} /><Act Icon={Money} label="Payer un ouvrier" onClick={() => doAction('teamPayment')} /><Act Icon={Warning} label="Signaler un incident" onClick={() => doAction('incident')} /><Act Icon={Camera} label="Photo du chantier" onClick={() => doAction('photo')} /><Act Icon={Package} label="Demande de matériel" onClick={() => doAction('need')} /></div>
       {lists}
       <MyEntries entries={data.entries || []} />
     </>;
   }
   return <>
+    <h2>Actions</h2>
+    <div className="member-soons">{!!data.cashboxes?.length && <><Act Icon={Plus} label="Ajouter une dépense" onClick={() => doAction('expense')} /><Act Icon={Receipt} label="Scanner une facture" onClick={() => doAction('scan')} /></>}<Act Icon={Camera} label="Photo du chantier" onClick={() => doAction('photo')} /><Act Icon={Warning} label="Signaler un incident" onClick={() => doAction('incident')} /><Act Icon={Package} label="Demande de matériel" onClick={() => doAction('need')} /></div>
     <div className="member-tiles">
       <CashTile data={data} go={go} />
       <Tile Icon={HardHat} label="Chantiers" value={data.projects.length} onClick={() => go('projects')} />
@@ -383,8 +389,6 @@ function HomeTab({ user, data, go, openSite, doAction, onReload }) {
       <Tile Icon={Notebook} label="Notes de chantier" value={data.journal.length} onClick={() => go('journal')} />
     </div>
     <Presence user={user} data={data} onReload={onReload} />
-    <h2>Actions</h2>
-    <div className="member-soons">{!!data.cashboxes?.length && <><Act Icon={Plus} label="Ajouter une dépense" onClick={() => doAction('expense')} /><Act Icon={Receipt} label="Scanner une facture" onClick={() => doAction('scan')} /></>}<Act Icon={Camera} label="Photo du chantier" onClick={() => doAction('photo')} /><Act Icon={Warning} label="Signaler un incident" onClick={() => doAction('incident')} /><Act Icon={Package} label="Demande de matériel" onClick={() => doAction('need')} /></div>
     {lists}
     <MyEntries entries={data.entries || []} />
   </>;

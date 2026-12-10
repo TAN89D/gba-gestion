@@ -71,7 +71,10 @@ export function overview(s, now = today()) {
     return {
       id: p.id, name: p.name, client: find(s, 'clients', p.clientId)?.name || '', status: p.status || '', progress: pos(p.progress),
       contract: pos(p.contractAmount), received: st.received, toCollect: st.due, cost: st.cost, budget: st.budget, budgetUsed: used, budgetLeft,
-      margin: st.margin, tasks: tasks.length, tasksDone: tasks.filter((t) => t.status === 'Terminé').length, lateTasks, flags,
+      margin: st.margin,
+      // Ce que le chantier devrait rapporter une fois fini : contrat moins le plus grand du budget prévu et du coût déjà engagé.
+      planned: pos(p.contractAmount) > 0 ? pos(p.contractAmount) - Math.max(st.budget, st.forecast) : null,
+      tasks: tasks.length, tasksDone: tasks.filter((t) => t.status === 'Terminé').length, lateTasks, flags,
     };
   }).sort((a, b) => b.flags.length - a.flags.length || a.name.localeCompare(b.name, 'fr'));
 
@@ -94,7 +97,7 @@ export function overview(s, now = today()) {
   const toSpend = workersLater + suppliersLater;
 
   return {
-    earned: { received, spent, profit: received - spent, margin },
+    earned: { received, spent, profit: received - spent, margin, planned: sites.reduce((t, x) => t + (x.planned ?? 0), 0), plannedSites: sites.filter((x) => x.planned != null).map((x) => ({ name: x.name, amount: x.planned, noBudget: !x.budget })) },
     cash,
     owedToMe: { total: owedToMe, late: lateTotal, lateCount: late.length, debtors: debtors.slice(0, 5) },
     iOwe: { total: iOwe, workers: workersNow, suppliers: suppliersNow, workerList: workers.slice(0, 5), supplierList: suppliers.slice(0, 5) },
